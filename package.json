@@ -9,11 +9,12 @@
     "build:dmg": "./scripts/build-app.sh --dmg",
     "clean": "./scripts/clean.sh",
     "start": "node scripts/start-dev.js",
-    "timecard": "node scripts/prep-mock-timecard.js",
+    "timecard": "node scripts/write-remote-emulator-state.js timecard",
     "clear-credentials": "node scripts/clear-credentials.js",
     "clear-production-data": "./scripts/clear-production-data.sh",
     "build:icons": "./scripts/make-icns.sh",
     "extract-symbols": "./scripts/export_menu_icons.sh",
+    "typecheck": "tsc --noEmit",
     "release": "./scripts/build-app.sh --dmg --notarize"
   },
   "scriptsInfo": {
@@ -21,12 +22,13 @@
     "build:dmg": "Same as build but also creates signed dist/Joker of Time.dmg.",
     "release": "Signed, notarized DMG. Uses notary profile AC_PASSWORD_KEY (run 'xcrun notarytool store-credentials AC_PASSWORD_KEY' once).",
     "clean": "Swift package clean + remove .build, dist, .dev",
-    "start": "Dev with watch: build helper, mock KOT server, Swift app. App language follows OS.",
-    "timecard": "Set mock timecard state. Usage: yarn run timecard <state> (e.g. not-working | working-not-clocked-in | clocked-in | clocked-out)",
+    "start": "Dev with watch: build helper, the mock King of Time (remote-emulator) on MOCK_PORT (default 4301), Swift app. Set KOT_RECORDER_URL in .env.local (the mock: http://127.0.0.1:4301/recorder/).",
+    "timecard": "Set the mock's timecard. Usage: yarn timecard <state> [startHH:mm] [endHH:mm] (not-working | working-not-clocked-in | clocked-in | clocked-out). Other mock state: node scripts/write-remote-emulator-state.js",
     "clear-credentials": "Clear dev credentials (UserDefaults); restart app to see credentials form",
     "clear-production-data": "Clear all production app user data (Keychain + UserDefaults for dist .app)",
     "build:icons": "Rebuild app icon .icns from assets/JokerOfTime_1024.png",
-    "extract-symbols": "Export menu bar SF Symbols to black SVGs in docs/icons (requires pdf2svg: brew install pdf2svg)"
+    "extract-symbols": "Export menu bar SF Symbols to black SVGs in docs/icons (requires pdf2svg: brew install pdf2svg)",
+    "typecheck": "Type-check the helper (src/)."
   },
   "dependencies": {
     "playwright": "^1.50.0"

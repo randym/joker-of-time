@@ -6,8 +6,6 @@ const net = require("net");
 const { spawn, execSync } = require("child_process");
 const chokidar = require("chokidar");
 
-const MOCK_PORT = 4301;
-
 function isPortInUse(port) {
   return new Promise((resolve) => {
     const s = net.createConnection(port, "127.0.0.1");
@@ -37,6 +35,8 @@ function loadEnvLocal() {
   }
   return env;
 }
+
+const MOCK_PORT = Number({ ...process.env, ...loadEnvLocal() }.MOCK_PORT || 4301);
 
 function run(cmd, args, opts = {}) {
   return new Promise((resolve, reject) => {
@@ -81,7 +81,7 @@ function startMock() {
     }
     const env = { ...process.env, ...loadEnvLocal() };
     console.log("[start-dev] Starting mock KOT server on port " + MOCK_PORT + "...");
-    mockProcess = runAsync("node", [path.join(rootDir, "scripts", "serve-mock.js")], { env: { ...env, MOCK_PORT: String(MOCK_PORT) }, stdio: "inherit" });
+    mockProcess = runAsync("node", [path.join(rootDir, "scripts", "serve-remote-emulator.js")], { env: { ...env, MOCK_PORT: String(MOCK_PORT) }, stdio: "inherit" });
     mockProcess.on("exit", (code) => {
       if (mockProcess && code !== 0) {
         console.log("[start-dev] Mock server exited: " + code);
@@ -145,7 +145,7 @@ function copyLocalizationToBuildDir() {
 function startSwift() {
   copyLocalizationToBuildDir();
   const swiftEnv = { ...process.env, ...loadEnvLocal() };
-  console.log("[start-dev] Running Swift app (KOT_BASE_URL from .env.local)...");
+  console.log("[start-dev] Running Swift app (KOT_RECORDER_URL from .env.local)...");
   swiftProcess = runAsync("swift", ["run", "JokerOfTime"], { env: swiftEnv });
   swiftProcess.on("exit", (code) => {
     if (swiftProcess) console.log("[start-dev] Swift app exited:", code);
@@ -172,11 +172,6 @@ function main() {
       if (!fs.existsSync(path.join(rootDir, ".dev", "cli.js"))) {
         console.error("[start-dev] Helper build failed: .dev/cli.js not found");
         process.exit(1);
-      }
-      const timecardPath = path.join(rootDir, "mock-site", "timecard.html");
-      if (!fs.existsSync(timecardPath)) {
-        console.log("[start-dev] Generating mock timecard (run 'yarn timecard <state>' to change state)...");
-        await run("node", ["scripts/prep-mock-timecard.js", "working-not-clocked-in"]).catch(() => {});
       }
       startMock();
       await run("swift", ["build", "-c", "debug"]).catch(() => {});
@@ -210,7 +205,7 @@ function main() {
         .watch(path.join(rootDir, "src"), { ignoreInitial: true })
         .on("all", () => onSrcChange());
 
-      // Don't watch mock-site: the server serves files from disk, so edits are reflected on the next request without restarting.
+      // Don't watch remote-emulator: the server serves files from disk, so edits are reflected on the next request without restarting.
       console.log("[start-dev] Swift restart: only on touch tmp/swift-rebuild.trigger. Also watching src/.");
     })
     .catch((err) => {

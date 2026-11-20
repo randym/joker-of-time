@@ -31,11 +31,16 @@ for (const line of raw.split("\n")) {
   vars[key] = value;
 }
 
-const KOT_BASE_URL = vars.KOT_BASE_URL ?? "https://s3.ta.kingoftime.jp/independent/recorder2/personal/";
+if (!vars.KOT_RECORDER_URL) {
+  console.error(`No KOT_RECORDER_URL in ${envFile}: the helper would have no recorder to go to.`);
+  process.exit(1);
+}
+
+const KOT_RECORDER_URL = vars.KOT_RECORDER_URL;
 const KOT_HEADLESS = vars.KOT_HEADLESS ?? "";
 
 const replacements = [
-  [/\bprocess\.env\.KOT_BASE_URL\b/g, JSON.stringify(KOT_BASE_URL)],
+  [/\bprocess\.env\.KOT_RECORDER_URL\b/g, JSON.stringify(KOT_RECORDER_URL)],
   [/\bprocess\.env\.KOT_HEADLESS\b/g, JSON.stringify(KOT_HEADLESS)],
 ];
 
@@ -50,4 +55,4 @@ for (const name of ["cli.js"]) {
   fs.writeFileSync(file, code);
 }
 
-console.log(`Injected .env.${envName} into ${path.relative(rootDir, path.join(distDir, "cli.js"))} (KOT_BASE_URL, KOT_HEADLESS).`);
+console.log(`Injected .env.${envName} into ${path.relative(rootDir, path.join(distDir, "cli.js"))} (KOT_RECORDER_URL, KOT_HEADLESS).`);
