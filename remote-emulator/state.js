@@ -30,6 +30,7 @@ const FAULTS = [
   "punch-buttons-covered",
   "load-check-998",
   "sign-in-998",
+  "sign-in-gateway-insecure",
   "sign-in-held",
   "timecard-link-ng",
   "timecard-link-held",

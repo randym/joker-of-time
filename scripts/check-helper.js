@@ -24,7 +24,6 @@ const LOGIN = "check-user";
 const SENTINEL_PASSWORD = "sentinel-password-7f3a";
 const ANSWER_DEADLINE_MS = 120000;
 const MOCK_START_DEADLINE_MS = 10000;
-const HH_MM = /^\d{2}:\d{2}$/;
 
 const failures = [];
 let mockLog = [];
@@ -134,33 +133,37 @@ function today() {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 }
 
-/** What each command should answer in each mock state. */
+/** What each command should answer in each mock state: its error, and the timecard it carries, as written before the
+ * request or as the mock shows it after the punch. */
 function expected(command, { authenticated, validCredentials, timecard }) {
   if (command === "authenticate") return validCredentials ? { ok: true } : { ok: false, error: "invalid_credentials" };
   if (!authenticated) return { ok: false, error: "authentication_required" };
-  if (command === "sync") return { ok: true, timecard };
+  if (command === "sync") return { ok: true, timecard: "as written" };
   if (command === "clock-in") {
-    return ["clocked-in", "clocked-out"].includes(timecard) ? { ok: false, error: "already_clocked_in" } : { ok: true, punched: "clockedInAt" };
+    const clockedIn = timecard === "clocked-in" || timecard === "clocked-out";
+    return clockedIn ? { ok: false, error: "already_clocked_in", timecard: "as written" } : { ok: true, timecard: "as punched" };
   }
-  if (timecard === "clocked-in") return { ok: true, punched: "clockedOutAt" };
-  return { ok: false, error: timecard === "clocked-out" ? "already_clocked_out" : "not_clocked_in" };
+  if (timecard === "clocked-in") return { ok: true, timecard: "as punched" };
+  return { ok: false, error: timecard === "clocked-out" ? "already_clocked_out" : "not_clocked_in", timecard: "as written" };
 }
 
-function timecardMatches(timecard, shown) {
+function timecardMatches(timecard, shown, date) {
   return (
+    timecard.date === date &&
     timecard.isWorkingDay === shown.workingDay &&
     timecard.clockedInAt === shown.startTime &&
-    timecard.clockedOutAt === shown.endTime &&
-    timecard.date === today()
+    timecard.clockedOutAt === shown.endTime
   );
 }
 
-function answerMatches(answer, want, shown) {
-  if (answer.ok !== want.ok) return false;
-  if (!want.ok) return answer.error === want.error && (want.error === "authentication_required" || want.error === "invalid_credentials" || Boolean(answer.timecard));
-  if (want.timecard) return Boolean(answer.timecard) && timecardMatches(answer.timecard, shown);
-  if (want.punched) return Boolean(answer.timecard) && HH_MM.test(answer.timecard[want.punched] || "");
-  return answer.timecard === undefined;
+/** written: the timecard set before the request; date: today as the request was sent; punchesSent: what reached the
+ * mock meanwhile, one for a punch and none for anything else. */
+function answerMatches(answer, want, { written, date, punchesSent }) {
+  if (answer.ok !== want.ok || answer.error !== want.error) return false;
+  if (punchesSent !== (want.timecard === "as punched" ? 1 : 0)) return false;
+  if (!want.timecard) return answer.timecard === undefined;
+  const shown = want.timecard === "as punched" ? state.read("timecard") : written;
+  return Boolean(answer.timecard) && timecardMatches(answer.timecard, shown, date);
 }
 
 async function runMatrix(daemon) {
@@ -170,10 +173,13 @@ async function runMatrix(daemon) {
         for (const command of ["authenticate", "sync", "clock-in", "clock-out"]) {
           setMock({ timecard });
           await authenticate(daemon);
-          const shown = setMock({ authenticated, validCredentials, timecard });
+          const written = setMock({ authenticated, validCredentials, timecard });
+          const date = today();
+          const punches = mockLines("gateway punch");
           const answer = await (command === "authenticate" ? authenticate(daemon) : daemon.ask(request(command)));
+          const punchesSent = mockLines("gateway punch") - punches;
           const want = expected(command, { authenticated, validCredentials, timecard });
-          check(`${command} | ${timecard}, authenticated ${authenticated}, credentials ${validCredentials ? "valid" : "invalid"}`, answerMatches(answer, want, shown), `wanted ${JSON.stringify(want)}, got ${JSON.stringify(answer)}`);
+          check(`${command} | ${timecard}, authenticated ${authenticated}, credentials ${validCredentials ? "valid" : "invalid"}`, answerMatches(answer, want, { written, date, punchesSent }), `wanted ${JSON.stringify(want)}, got ${JSON.stringify(answer)}, punches sent ${punchesSent}`);
         }
       }
     }
@@ -227,8 +233,9 @@ async function pageAnswers(daemon) {
     check(`${fault}: ${error}`, answer.error === error, JSON.stringify(answer));
   }
   setMock({ authenticated: true, fault: "timecard-other-dialog" });
+  const date = today();
   const read = await daemon.ask(request("sync"));
-  check("another dialog over a readable timecard: the timecard read", read.ok && read.timecard?.date === today(), JSON.stringify(read));
+  check("another dialog over a readable timecard: the timecard read", read.ok && read.timecard?.date === date, JSON.stringify(read));
 }
 
 async function signInFailures(daemon) {
@@ -238,6 +245,10 @@ async function signInFailures(daemon) {
   setMock({ timecard: "working-not-clocked-in", fault: "sign-in-held" });
   const held = await authenticate(daemon);
   check("sign-in held past the bound: timeout, not invalid_credentials", held.error === "timeout", JSON.stringify(held));
+  // Sent, the request would be refused at 127.0.0.2 and answer site_unreachable; refused first, it is unknown.
+  setMock({ timecard: "working-not-clocked-in", fault: "sign-in-gateway-insecure" });
+  const insecure = await authenticate(daemon);
+  check("a sign-in gateway neither https nor loopback: the request refused before it leaves", insecure.error === "unknown", JSON.stringify(insecure));
 }
 
 async function heldBeforeTheClick(daemon) {
@@ -283,13 +294,18 @@ async function shiftsPastMidnight(daemon) {
   const yesterdayShown = new Date().getDate() > 1;
   await signedInAgain(daemon);
   setMock({ authenticated: true, timecard: "working-not-clocked-in", yesterday: { startTime: "22:00", endTime: null } });
+  const date = today();
   const open = await daemon.ask(request("clock-out"));
-  const clockedOut = yesterdayShown ? open.ok && open.timecard?.date === today() : open.error === "not_clocked_in";
+  const clockedOut = yesterdayShown ? open.ok && open.timecard?.date === date : open.error === "not_clocked_in";
   check(`a shift open since yesterday, clocked out after midnight: ${yesterdayShown ? "ok" : "not_clocked_in on the 1st"}`, clockedOut, JSON.stringify(open));
   await signedInAgain(daemon);
   setMock({ authenticated: true, timecard: "working-not-clocked-in", yesterday: { startTime: "22:00", endTime: "06:00" } });
   const closed = await daemon.ask(request("clock-out"));
   check("nothing open today or since yesterday: not_clocked_in", closed.error === "not_clocked_in", JSON.stringify(closed));
+  await signedInAgain(daemon);
+  setMock({ authenticated: true, timecard: "clocked-out", yesterday: { startTime: "22:00", endTime: null } });
+  const done = await daemon.ask(request("clock-out"));
+  check("clocked in and out today, a shift still open since yesterday: already_clocked_out", done.error === "already_clocked_out", JSON.stringify(done));
 }
 
 async function stdinClosedMidPunch(recorderUrl) {

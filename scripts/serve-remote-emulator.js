@@ -18,8 +18,14 @@ const GATEWAY_PATH = "/gateway/bprgateway";
 const NO_CACHE = { "Cache-Control": "no-store" };
 const CONTENT_TYPES = { ".html": "text/html; charset=utf-8", ".js": "application/javascript; charset=utf-8" };
 const RECORDER_FAULT_STATUS = { "recorder-403": 403, "recorder-404": 404, "recorder-503": 503 };
-// The punch buttons stay visible but take no clicks, as under something drawn over them.
-const BUTTONS_COVERED = "<style>ul#buttons li { pointer-events: none; }</style>";
+// What a fault adds to the recorder page's head.
+const RECORDER_HEAD_FOR_FAULT = {
+  // The punch buttons stay visible but take no clicks, as under something drawn over them.
+  "punch-buttons-covered": "<style>ul#buttons li { pointer-events: none; }</style>",
+  // The sign-in posted to a gateway neither https nor loopback by the helper's rule; 127.0.0.2 is the system's own
+  // loopback, so nothing would leave the machine even if the helper let it go.
+  "sign-in-gateway-insecure": `<script>window.SIGN_IN_GATEWAY = "http://127.0.0.2:${PORT}${GATEWAY_PATH}";</script>`,
+};
 const DAY_NAMES = ["日", "月", "火", "水", "木", "金", "土"];
 
 function dialog(message) {
@@ -140,7 +146,8 @@ function serveRecorder(response) {
   }
   const page = fs.readFileSync(path.join(ROOT, "recorder", "index.html"), "utf8");
   response.writeHead(200, { "Content-Type": CONTENT_TYPES[".html"], ...NO_CACHE });
-  response.end(fault === "punch-buttons-covered" ? page.replace("</head>", `${BUTTONS_COVERED}</head>`) : page);
+  const head = RECORDER_HEAD_FOR_FAULT[fault];
+  response.end(head ? page.replace("</head>", `${head}</head>`) : page);
 }
 
 function pad(number) {

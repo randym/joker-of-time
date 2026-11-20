@@ -31,9 +31,9 @@
     return new Date().toISOString();
   }
 
-  function post(fields, onAnswer, onFailure) {
+  function post(fields, onAnswer, onFailure, address) {
     var request = new XMLHttpRequest();
-    request.open("POST", GATEWAY);
+    request.open("POST", address || GATEWAY);
     request.timeout = REQUEST_TIMEOUT_MS;
     request.setRequestHeader("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8");
     request.onload = function () {
@@ -120,7 +120,9 @@
       function () {
         alert("Failed to access to server.");
         showAccountWindow();
-      }
+      },
+      // The real recorder posts to its own gateway address, which need not be the page's.
+      window.SIGN_IN_GATEWAY
     );
   }
 
