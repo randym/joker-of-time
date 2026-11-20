@@ -115,11 +115,14 @@ function authenticate(daemon, password = SENTINEL_PASSWORD) {
   return daemon.ask(request("authenticate", { login: LOGIN, password }));
 }
 
+/** Returns the timecard written: its times are taken once, so the answer is checked against the same minute. */
 function setMock({ authenticated, validCredentials = true, timecard, yesterday, fault = null }) {
   state.write("fault", { fault });
   state.write("credentials", { valid: validCredentials });
-  if (timecard) state.write("timecard", { ...state.timecardFor(timecard), ...(yesterday && { yesterday }) });
+  const written = timecard && { ...state.timecardFor(timecard), ...(yesterday && { yesterday }) };
+  if (written) state.write("timecard", written);
   if (authenticated !== undefined) state.write("authentication", { authenticated });
+  return written;
 }
 
 function mockLines(text) {
@@ -143,8 +146,7 @@ function expected(command, { authenticated, validCredentials, timecard }) {
   return { ok: false, error: timecard === "clocked-out" ? "already_clocked_out" : "not_clocked_in" };
 }
 
-function timecardMatches(timecard, stateName) {
-  const shown = state.timecardFor(stateName);
+function timecardMatches(timecard, shown) {
   return (
     timecard.isWorkingDay === shown.workingDay &&
     timecard.clockedInAt === shown.startTime &&
@@ -153,10 +155,10 @@ function timecardMatches(timecard, stateName) {
   );
 }
 
-function answerMatches(answer, want, stateName) {
+function answerMatches(answer, want, shown) {
   if (answer.ok !== want.ok) return false;
   if (!want.ok) return answer.error === want.error && (want.error === "authentication_required" || want.error === "invalid_credentials" || Boolean(answer.timecard));
-  if (want.timecard) return Boolean(answer.timecard) && timecardMatches(answer.timecard, stateName);
+  if (want.timecard) return Boolean(answer.timecard) && timecardMatches(answer.timecard, shown);
   if (want.punched) return Boolean(answer.timecard) && HH_MM.test(answer.timecard[want.punched] || "");
   return answer.timecard === undefined;
 }
@@ -168,10 +170,10 @@ async function runMatrix(daemon) {
         for (const command of ["authenticate", "sync", "clock-in", "clock-out"]) {
           setMock({ timecard });
           await authenticate(daemon);
-          setMock({ authenticated, validCredentials, timecard });
+          const shown = setMock({ authenticated, validCredentials, timecard });
           const answer = await (command === "authenticate" ? authenticate(daemon) : daemon.ask(request(command)));
           const want = expected(command, { authenticated, validCredentials, timecard });
-          check(`${command} | ${timecard}, authenticated ${authenticated}, credentials ${validCredentials ? "valid" : "invalid"}`, answerMatches(answer, want, timecard), `wanted ${JSON.stringify(want)}, got ${JSON.stringify(answer)}`);
+          check(`${command} | ${timecard}, authenticated ${authenticated}, credentials ${validCredentials ? "valid" : "invalid"}`, answerMatches(answer, want, shown), `wanted ${JSON.stringify(want)}, got ${JSON.stringify(answer)}`);
         }
       }
     }
@@ -208,10 +210,16 @@ async function noSavedSignIn(daemon) {
 async function pageAnswers(daemon) {
   await signedInAgain(daemon);
   const cases = [
+    ["recorder-403", "server_error"],
     ["recorder-404", "not_found"],
     ["recorder-503", "server_error"],
     ["recorder-503-empty", "server_error"],
+    // A site failing must not send the user back to sign in.
+    ["load-check-998", "server_error"],
+    // Only an OK answer moves the recorder to the timecard; one that stays runs out the step's bound.
+    ["timecard-link-ng", "timeout"],
     ["timecard-session-expired", "authentication_required"],
+    ["timecard-session-expired-over-table", "authentication_required"],
   ];
   for (const [fault, error] of cases) {
     setMock({ authenticated: true, fault });
@@ -239,6 +247,15 @@ async function heldBeforeTheClick(daemon) {
   const answer = await daemon.ask(request("clock-in"));
   const sent = mockLines("gateway punch") - punches;
   check("an answer held before the click: timeout, and no punch sent", answer.error === "timeout" && sent === 0 && state.read("timecard").startTime === null, `${JSON.stringify(answer)}, punches sent ${sent}`);
+}
+
+async function punchButtonCovered(daemon) {
+  await signedInAgain(daemon);
+  setMock({ authenticated: true, timecard: "working-not-clocked-in", fault: "punch-buttons-covered" });
+  const punches = mockLines("gateway punch");
+  const answer = await daemon.ask(request("clock-in"));
+  const sent = mockLines("gateway punch") - punches;
+  check("a punch button a click can't reach: timeout, not punch_unconfirmed, and no punch sent", answer.error === "timeout" && sent === 0, `${JSON.stringify(answer)}, punches sent ${sent}`);
 }
 
 // The recorder saves an unanswered punch only at its own 60 s timeout, after the helper has closed the page: the
@@ -322,6 +339,7 @@ async function runCases(daemon, recorderUrl, mock) {
   await pageAnswers(daemon);
   await signInFailures(daemon);
   await heldBeforeTheClick(daemon);
+  await punchButtonCovered(daemon);
   await punchLeftUnanswered(daemon);
   await punchAnswered998(daemon);
   await shiftsPastMidnight(daemon);

@@ -23,15 +23,20 @@ const DEFAULTS = {
 };
 
 const FAULTS = [
+  "recorder-403",
   "recorder-404",
   "recorder-503",
   "recorder-503-empty",
+  "punch-buttons-covered",
+  "load-check-998",
   "sign-in-998",
   "sign-in-held",
+  "timecard-link-ng",
   "timecard-link-held",
   "punch-998",
   "punch-held",
   "timecard-session-expired",
+  "timecard-session-expired-over-table",
   "timecard-other-dialog",
 ];
 

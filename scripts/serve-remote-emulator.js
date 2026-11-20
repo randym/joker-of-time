@@ -17,11 +17,22 @@ const ROOT = path.join(__dirname, "..", "remote-emulator");
 const GATEWAY_PATH = "/gateway/bprgateway";
 const NO_CACHE = { "Cache-Control": "no-store" };
 const CONTENT_TYPES = { ".html": "text/html; charset=utf-8", ".js": "application/javascript; charset=utf-8" };
-const RECORDER_FAULT_STATUS = { "recorder-404": 404, "recorder-503": 503 };
+const RECORDER_FAULT_STATUS = { "recorder-403": 403, "recorder-404": 404, "recorder-503": 503 };
+// The punch buttons stay visible but take no clicks, as under something drawn over them.
+const BUTTONS_COVERED = "<style>ul#buttons li { pointer-events: none; }</style>";
 const DAY_NAMES = ["日", "月", "火", "水", "木", "金", "土"];
-const OTHER_DIALOG =
-  '<div class="htBlock-dialog_wrapper"><div class="htBlock-dialog"><div class="htBlock-dialog_message htBlock-info">' +
-  "<div>Your request has been sent.</div></div></div></div>";
+
+function dialog(message) {
+  return (
+    '<div class="htBlock-dialog_wrapper"><div class="htBlock-dialog"><div class="htBlock-dialog_message htBlock-info">' +
+    `<div>${message}</div></div></div></div>`
+  );
+}
+
+const TIMECARD_DIALOG_FOR_FAULT = {
+  "timecard-other-dialog": dialog("Your request has been sent."),
+  "timecard-session-expired-over-table": dialog("Your session has expired. Please sign in again."),
+};
 
 const CLOCK_IN_BUTTON = "1";
 const USER_DATA = {
@@ -72,9 +83,11 @@ function answerFor(kind, fields) {
       if (fault === "sign-in-998") return { answer: { result: "NG", code: "998" } };
       return { answer: signIn(), held: fault === "sign-in-held" };
     case "load-check":
+      if (fault === "load-check-998") return { answer: { result: "NG", code: "998" } };
       if (!state.read("authentication").authenticated) return { answer: { result: "NG", code: "001" } };
       return { answer: { result: "OK", user_data: USER_DATA } };
     case "timecard-link":
+      if (fault === "timecard-link-ng") return { answer: { result: "NG", code: "999" } };
       return {
         answer: { result: "OK", location: "timecard/", params: "?page_id=/working/monthly_individual_working_list" },
         held: fault === "timecard-link-held",
@@ -125,7 +138,9 @@ function serveRecorder(response) {
     response.end(`<!DOCTYPE html><title>${status}</title><h1>${status}</h1>`);
     return;
   }
-  serveFile(response, path.join(ROOT, "recorder", "index.html"));
+  const page = fs.readFileSync(path.join(ROOT, "recorder", "index.html"), "utf8");
+  response.writeHead(200, { "Content-Type": CONTENT_TYPES[".html"], ...NO_CACHE });
+  response.end(fault === "punch-buttons-covered" ? page.replace("</head>", `${BUTTONS_COVERED}</head>`) : page);
 }
 
 function pad(number) {
@@ -188,9 +203,9 @@ function serveTimecard(response) {
     return;
   }
   const template = fs.readFileSync(path.join(ROOT, "timecard", "index.html"), "utf8");
-  const dialog = state.read("fault").fault === "timecard-other-dialog" ? OTHER_DIALOG : "";
+  const shownDialog = TIMECARD_DIALOG_FOR_FAULT[state.read("fault").fault] || "";
   response.writeHead(200, { "Content-Type": CONTENT_TYPES[".html"], ...NO_CACHE });
-  response.end(template.replace("{{dialog}}", dialog).replace("{{rows}}", monthRows(new Date(), state.read("timecard"))));
+  response.end(template.replace("{{dialog}}", shownDialog).replace("{{rows}}", monthRows(new Date(), state.read("timecard"))));
 }
 
 const server = http.createServer((request, response) => {
