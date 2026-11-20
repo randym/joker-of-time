@@ -5,7 +5,7 @@
  */
 import { errors, Locator, Page, Request, Response } from "playwright";
 import { BOUND_MS } from "./contract";
-import { checkSafeForPassword, checkStatus, Failure, isFinalNavigationAnswer, open } from "./pages";
+import { checkSafeForCredentials, checkStatus, Failure, isFinalNavigationAnswer, open } from "./pages";
 import { GATEWAY, RECORDER, SAVED_PUNCH_KEY_PREFIXES, SAVED_SIGN_IN_KEY } from "./selectors";
 
 interface GatewayAnswer {
@@ -102,22 +102,28 @@ async function gatewayAnswer(
   }
 }
 
-/** Loads the recorder and says whether it is signed in: from the gateway's answer to its check of a saved sign-in,
- * or its account window when no sign-in is saved. A failed check still shows the name and the punch buttons
- * (main.min.js:4927-4947), so the screen alone can't say. */
+/** Settles only when no sign-in is saved: the recorder decides from its saved sign-in alone, showing its account
+ * window without one and checking it with the gateway with one (main.min.js:4381, 4490-4493). */
+async function noSavedSignIn(page: Page, url: URL): Promise<"no saved sign-in"> {
+  await open(page, url);
+  if (await page.evaluate((key) => localStorage.getItem(key) === null, SAVED_SIGN_IN_KEY)) return "no saved sign-in";
+  // The gateway's answer to the load check settles the race instead.
+  return new Promise(() => {});
+}
+
+/** Loads the recorder and says whether it is signed in: from the gateway's answer to its check of a saved sign-in, or
+ * no sign-in saved. A failed check still shows the name and the punch buttons (main.min.js:4927-4947), so the screen
+ * alone can't say. */
 export async function openRecorder(page: Page, url: URL): Promise<"signed-in" | "signed-out"> {
   const loser = new AbortController();
   const loadCheck = gatewayAnswer(page, GATEWAY.isLoadCheck, BOUND_MS.pageLoad + BOUND_MS.gatewayAnswer, loser.signal);
-  const accountWindow = open(page, url).then(() =>
-    page.locator(RECORDER.accountWindow).waitFor({ state: "visible", timeout: BOUND_MS.gatewayAnswer })
-  );
   let first;
   try {
-    first = await Promise.race([loadCheck, accountWindow.then(() => "account window" as const)]);
+    first = await Promise.race([loadCheck, noSavedSignIn(page, url)]);
   } finally {
     loser.abort();
   }
-  if (first === "account window") return "signed-out";
+  if (first === "no saved sign-in") return "signed-out";
   if (first.result === "OK") return "signed-in";
   if (first.code === GATEWAY.siteFailureCode || !first.result) {
     throw new Failure("server-error", `the recorder's sign-in check answered ${first.result ?? "nothing"} ${first.code ?? ""}`);
@@ -131,10 +137,18 @@ function signInFailure(code: string): Failure {
   return new Failure("server-error", `sign-in answered NG ${code || "with no code"}`);
 }
 
+/** Types into the field only while the page still holds the document whose URL was checked: the field's handle is
+ * that document's, so typing after the page moved on fails instead of landing on the new one. */
+async function typeWhereSafe(page: Page, selector: string, value: string): Promise<void> {
+  const field = await page.locator(selector).elementHandle({ timeout: BOUND_MS.pageState });
+  if (!field) throw new Error(`no ${selector} on the recorder`);
+  checkSafeForCredentials(page);
+  await field.fill(value);
+}
+
 export async function signIn(page: Page, login: string, password: string): Promise<void> {
-  checkSafeForPassword(page);
-  await page.locator(RECORDER.accountId).fill(login);
-  await page.locator(RECORDER.accountPassword).fill(password);
+  await typeWhereSafe(page, RECORDER.accountId, login);
+  await typeWhereSafe(page, RECORDER.accountPassword, password);
   const [answer] = await Promise.all([gatewayAnswer(page, GATEWAY.isSignIn), page.locator(RECORDER.accountOk).click()]);
   if (answer.result !== "OK") throw signInFailure(answer.code ?? "");
   // The sign-in lasts only once the recorder has saved it and shows the name: a command before that finds it signed out.
@@ -161,10 +175,11 @@ export async function openTimecardFromMenu(page: Page): Promise<void> {
   await page.waitForLoadState("domcontentloaded", { timeout: BOUND_MS.pageLoad });
 }
 
-/** The punch button, once it can be clicked. Nothing is sent yet. */
+/** The punch button, once a click would reach it (visible, stable, enabled, not covered): a trial click, so nothing is
+ * sent yet. */
 export async function punchButton(page: Page, kind: PunchKind): Promise<Locator> {
   const button = page.locator(kind === "clock-in" ? RECORDER.clockIn : RECORDER.clockOut);
-  await button.waitFor({ state: "visible", timeout: BOUND_MS.pageState });
+  await button.click({ trial: true, timeout: BOUND_MS.pageState });
   return button;
 }
 

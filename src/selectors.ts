@@ -4,7 +4,6 @@
  */
 
 export const RECORDER = {
-  accountWindow: ".modal-window-account",
   accountId: ".modal-window-account #id",
   accountPassword: ".modal-window-account #password",
   accountOk: ".modal-window-account .btn-control-message",

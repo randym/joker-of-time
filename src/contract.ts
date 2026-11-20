@@ -65,9 +65,9 @@ export type ErrorCode =
   | "punch_unconfirmed"
   /** The timecard has no row for today. */
   | "unreadable_timecard"
-  /** A page answered 404. */
+  /** A page or the gateway answered 404 or 410: the address is wrong or gone. */
   | "not_found"
-  /** A page or the gateway answered 5xx, or the gateway answered that the site is failing. */
+  /** A page or the gateway answered any other 4xx or 5xx, or the gateway answered that the site is failing. */
   | "server_error"
   /** No connection: DNS, refused, TLS. */
   | "site_unreachable"

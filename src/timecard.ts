@@ -63,7 +63,8 @@ export function todayFrom(rows: Row[], today: Date, syncedAt: Date = new Date())
 async function readRows(page: Page): Promise<Row[]> {
   const table = page.locator(TIMECARD.table).first();
   const sessionExpired = page.locator(TIMECARD.sessionExpired).first();
-  await table.or(sessionExpired).waitFor({ state: "visible", timeout: BOUND_MS.pageState });
+  // Either may come first; the dialog wins when it is drawn over the table.
+  await table.or(sessionExpired).first().waitFor({ state: "visible", timeout: BOUND_MS.pageState });
   if (await sessionExpired.isVisible()) throw new Failure("signed-out", "the timecard shows its session-expired dialog");
   return table.locator(TIMECARD.rows).evaluateAll(
     (elements, cells) =>

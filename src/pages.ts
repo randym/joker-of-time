@@ -19,10 +19,12 @@ export class Failure extends Error {
   }
 }
 
-/** What an HTTP answer means, for a page load or a gateway answer alike. */
+/** What an HTTP answer means, for a page load or a gateway answer alike: 404 and 410 (the address is wrong or gone)
+ * not found, any other 4xx or 5xx the server failing. */
 export function checkStatus(status: number, what: string): void {
-  if (status === 404) throw new Failure("not-found", `${what} answered 404`);
-  if (status >= 500) throw new Failure("server-error", `${what} answered ${status}`);
+  if (status < 400) return;
+  if (status === 404 || status === 410) throw new Failure("not-found", `${what} answered ${status}`);
+  throw new Failure("server-error", `${what} answered ${status}`);
 }
 
 /** The main frame's answer for a navigation, past any redirect: a 404 or 5xx behind a 3xx hop is the page's answer. */
@@ -54,8 +56,8 @@ export async function open(page: Page, url: URL): Promise<void> {
   if (seen.answer) checkStatus(seen.answer.status(), where);
 }
 
-/** Checked before the sign-in form is filled: a redirect could have landed the form somewhere else. */
-export function checkSafeForPassword(page: Page): void {
+/** Checked before each sign-in field is filled: a redirect could have landed the form somewhere else. */
+export function checkSafeForCredentials(page: Page): void {
   const url = new URL(page.url());
   if (!isHttpsOrLoopback(url)) throw new Failure("insecure-url", `refused to sign in at ${url.origin}`);
 }
