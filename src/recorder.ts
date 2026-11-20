@@ -3,7 +3,8 @@
  * link, the punch, and the script that empties its saved-punch queue. Each outcome is the gateway's own answer,
  * never what is still on screen.
  */
-import { errors, Locator, Page, Request, Response } from "playwright";
+import { errors, Locator, Page, Request, Response, Route } from "playwright";
+import { isHttpsOrLoopback } from "./config";
 import { BOUND_MS } from "./contract";
 import { checkSafeForCredentials, checkStatus, Failure, isFinalNavigationAnswer, open } from "./pages";
 import { GATEWAY, RECORDER, SAVED_PUNCH_KEY_PREFIXES, SAVED_SIGN_IN_KEY } from "./selectors";
@@ -146,10 +147,38 @@ async function typeWhereSafe(page: Page, selector: string, value: string): Promi
   await field.fill(value);
 }
 
+function isGatewayUrl(url: URL): boolean {
+  return url.pathname === GATEWAY.path;
+}
+
+/** Clicks OK and waits for the gateway's answer to the sign-in. The password is in that request's body, and the
+ * recorder posts it to its own gateway address, which may not be the page's: a gateway request to a URL neither https
+ * nor loopback is aborted before it leaves. */
+async function sendSignIn(page: Page): Promise<GatewayAnswer> {
+  const refused: { url?: URL } = {};
+  const guard = (route: Route) => {
+    const url = new URL(route.request().url());
+    if (isHttpsOrLoopback(url)) return route.fallback();
+    refused.url = url;
+    return route.abort();
+  };
+  await page.route(isGatewayUrl, guard);
+  try {
+    const [answer] = await Promise.all([gatewayAnswer(page, GATEWAY.isSignIn), page.locator(RECORDER.accountOk).click()]);
+    return answer;
+  } catch (error) {
+    if (refused.url) throw new Failure("insecure-url", `refused to send the sign-in to ${refused.url.origin}`);
+    throw error;
+  } finally {
+    // A page that crashed during the sign-in has no routes left to remove.
+    if (!page.isClosed()) await page.unroute(isGatewayUrl, guard);
+  }
+}
+
 export async function signIn(page: Page, login: string, password: string): Promise<void> {
   await typeWhereSafe(page, RECORDER.accountId, login);
   await typeWhereSafe(page, RECORDER.accountPassword, password);
-  const [answer] = await Promise.all([gatewayAnswer(page, GATEWAY.isSignIn), page.locator(RECORDER.accountOk).click()]);
+  const answer = await sendSignIn(page);
   if (answer.result !== "OK") throw signInFailure(answer.code ?? "");
   // The sign-in lasts only once the recorder has saved it and shows the name: a command before that finds it signed out.
   await page.waitForFunction(

@@ -10,6 +10,9 @@
  * queue the helper doesn't bound. A blank line is ignored. A line that is not JSON, or has no string id, is not answered (it is logged).
  * A line with an id that is not a valid request is answered `invalid_request`, in its turn.
  *
+ * Errors: `site_unreachable` means a page load or a gateway request got no answer. Each command loads on a new page
+ * of its own, so nothing of the helper's interrupts a load; a page that crashed or closed during one is `unknown`.
+ *
  * Stdin closed: the command in flight finishes and is answered, the queued ones are dropped (their ids logged), the
  * browser is closed (waiting at most browserClose), and the process exits 0. Stdout gone: the same, unanswered.
  *
@@ -69,7 +72,7 @@ export type ErrorCode =
   | "not_found"
   /** A page or the gateway answered any other 4xx or 5xx, or the gateway answered that the site is failing. */
   | "server_error"
-  /** No connection: DNS, refused, TLS. */
+  /** A page load or a gateway request got no answer at all: no connection (DNS, refused, reset, TLS). */
   | "site_unreachable"
   /** A step ran out before any punch was sent. */
   | "timeout"

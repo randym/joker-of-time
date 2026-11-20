@@ -33,25 +33,31 @@ export function isFinalNavigationAnswer(page: Page, response: Response): boolean
   return response.request().isNavigationRequest() && response.frame() === page.mainFrame() && !redirect;
 }
 
-/** Loads url in page and checks the page's own answer. A timeout stays a timeout. A failed load with an answer is
- * that answer (Chromium fails the navigation on an error answer with no body); without one, and the page still open,
- * it is no connection (DNS, refused, TLS). */
+/** Loads url in page and checks the page's own answer. A timeout stays a timeout, and a page that crashed or closed
+ * during the load is not the site's doing. A failed load with an answer is that answer (Chromium fails the navigation
+ * on an error answer with no body); without one, the load got no answer: the page is the command's own and new
+ * (browser.ts), so nothing of ours interrupted it. */
 export async function open(page: Page, url: URL): Promise<void> {
   const where = `${url.origin}${url.pathname}`;
-  const seen: { answer: Response | null } = { answer: null };
+  const seen: { answer: Response | null; crashed: boolean } = { answer: null, crashed: false };
   const onResponse = (response: Response) => {
     if (isFinalNavigationAnswer(page, response)) seen.answer = response;
   };
+  const onCrash = () => {
+    seen.crashed = true;
+  };
   page.on("response", onResponse);
+  page.on("crash", onCrash);
   try {
     seen.answer = (await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: BOUND_MS.pageLoad })) ?? seen.answer;
   } catch (error) {
-    if (page.isClosed() || (error instanceof Error && error.name === "TimeoutError")) throw error;
-    if (!seen.answer) throw new Failure("unreachable", `could not load ${where}`);
+    if (seen.crashed || page.isClosed() || (error instanceof Error && error.name === "TimeoutError")) throw error;
+    if (!seen.answer) throw new Failure("unreachable", `the load of ${where} got no answer`);
     checkStatus(seen.answer.status(), where);
     throw error;
   } finally {
     page.off("response", onResponse);
+    page.off("crash", onCrash);
   }
   if (seen.answer) checkStatus(seen.answer.status(), where);
 }

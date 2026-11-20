@@ -3,7 +3,7 @@
  * code (by its type, never by its message).
  */
 import { Page } from "playwright";
-import { abandonPage, freshSession, sessionPage } from "./browser";
+import { closePage, freshSession, sessionPage } from "./browser";
 import { Config } from "./config";
 import { AuthenticateRequest, CommandName, ErrorCode, Request, Response, Timecard } from "./contract";
 import * as log from "./log";
@@ -157,10 +157,11 @@ export async function run(request: Request, config: Config): Promise<Response> {
   } catch (error) {
     const code = codeFor(error, state?.clicked ?? false);
     log.error(`${request.name} ${request.id}: ${code}:`, error instanceof Error ? error.message : error);
-    // A failed command can leave its page mid-navigation (Chromium's own error page still to come after a failed
-    // load) or with a punch in flight, which the recorder would save and resend: the next command gets another page,
-    // in the same context, so the saved sign-in stays.
-    if (state) await abandonPage(state.page);
     return { id: request.id, ok: false, error: code, ...withTimecard(state) };
+  } finally {
+    // Nothing of this command's reaches the next one: a navigation still to come (Chromium's own error page after a
+    // failed load), or a punch in flight, which the recorder would save and resend. The context stays, and the saved
+    // sign-in with it.
+    if (state) await closePage(state.page);
   }
 }
