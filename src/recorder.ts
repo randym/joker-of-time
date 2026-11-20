@@ -3,7 +3,7 @@
  * link, the punch, and the script that empties its saved-punch queue. Each outcome is the gateway's own answer,
  * never what is still on screen.
  */
-import { Locator, Page, Request } from "playwright";
+import { Locator, Page, Request, Response } from "playwright";
 import { BOUND_MS } from "./contract";
 import { checkSafeForPassword, checkStatus, Failure, open } from "./pages";
 import { GATEWAY, RECORDER, SAVED_PUNCH_KEY_PREFIXES } from "./selectors";
@@ -29,12 +29,12 @@ export function emptySavedPunches(prefixes: string[]): void {
 
 export const SAVED_PUNCH_PURGE = { script: emptySavedPunches, prefixes: SAVED_PUNCH_KEY_PREFIXES };
 
-/** The gateway's answer to the request isRequest knows. Start it before the action that sends the request. */
-async function gatewayAnswer(
+/** The gateway's response to the request isRequest knows. Start it before the action that sends the request. */
+async function gatewayResponse(
   page: Page,
   isRequest: (fields: URLSearchParams) => boolean,
   timeout: number = BOUND_MS.gatewayAnswer
-): Promise<GatewayAnswer> {
+): Promise<Response> {
   const matches = (request: Request) =>
     request.method() === "POST" &&
     new URL(request.url()).pathname === GATEWAY.path &&
@@ -49,6 +49,15 @@ async function gatewayAnswer(
     failed,
   ]);
   checkStatus(response.status(), "the recorder's gateway");
+  return response;
+}
+
+async function gatewayAnswer(
+  page: Page,
+  isRequest: (fields: URLSearchParams) => boolean,
+  timeout: number = BOUND_MS.gatewayAnswer
+): Promise<GatewayAnswer> {
+  const response = await gatewayResponse(page, isRequest, timeout);
   try {
     return (await response.json()) as GatewayAnswer;
   } catch {
@@ -87,18 +96,18 @@ export async function signIn(page: Page, login: string, password: string): Promi
   if (answer.result !== "OK") throw signInFailure(answer.code ?? "");
 }
 
-/** Opens the timecard as a person would: the menu, its timecard item, the gateway's answer with the timecard's URL,
- * and the recorder's own move to it. */
+/** Opens the timecard as a person would: the menu, its timecard item, and the recorder's own move to the URL its
+ * gateway answers with. Only an OK answer moves the recorder, and the move discards the answer's body before it can be
+ * read, so the move is the outcome: a recorder that stays runs out the bound. */
 export async function openTimecardFromMenu(page: Page): Promise<void> {
   await page.locator(RECORDER.menuIcon).click();
-  const [answer, navigation] = await Promise.all([
-    gatewayAnswer(page, GATEWAY.isTimecardLink),
+  const [, navigation] = await Promise.all([
+    gatewayResponse(page, GATEWAY.isTimecardLink),
     page.waitForResponse((response) => response.request().isNavigationRequest() && response.frame() === page.mainFrame(), {
       timeout: BOUND_MS.gatewayAnswer + BOUND_MS.pageLoad,
     }),
     page.locator(RECORDER.timecardMenuItem).click(),
   ]);
-  if (answer.result !== "OK") throw new Failure("server-error", `the timecard link answered NG ${answer.code ?? ""}`);
   checkStatus(navigation.status(), "the timecard");
   await page.waitForLoadState("domcontentloaded", { timeout: BOUND_MS.pageLoad });
 }
