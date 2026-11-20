@@ -15,6 +15,8 @@ const DEFAULTS = {
   authentication: { authenticated: false },
   // Whether the gateway accepts the ID and password at sign-in.
   credentials: { valid: true },
+  // Today's row. With `yesterday` ({ startTime, endTime }), yesterday's row too, as a shift past midnight leaves it;
+  // without, yesterday shows as the month's other days do.
   timecard: { workingDay: true, startTime: null, endTime: null },
   // One of FAULTS, or null.
   fault: { fault: null },
@@ -23,12 +25,14 @@ const DEFAULTS = {
 const FAULTS = [
   "recorder-404",
   "recorder-503",
+  "recorder-503-empty",
   "sign-in-998",
   "sign-in-held",
   "timecard-link-held",
   "punch-998",
   "punch-held",
   "timecard-session-expired",
+  "timecard-other-dialog",
 ];
 
 const TIMECARD_STATES = ["not-working", "working-not-clocked-in", "clocked-in", "clocked-out"];
@@ -46,9 +50,12 @@ function read(name) {
   }
 }
 
+// Written whole and renamed into place: the server reads on every request, and must never see half a file.
 function write(name, value) {
   fs.mkdirSync(DIRECTORY, { recursive: true });
-  fs.writeFileSync(file(name), JSON.stringify(value, null, 2) + "\n", "utf8");
+  const partial = path.join(DIRECTORY, `.${name}-${process.pid}-partial-state.json`);
+  fs.writeFileSync(partial, JSON.stringify(value, null, 2) + "\n", "utf8");
+  fs.renameSync(partial, file(name));
 }
 
 function nowHHmm() {

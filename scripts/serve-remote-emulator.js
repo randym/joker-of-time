@@ -15,12 +15,13 @@ const state = require("../remote-emulator/state");
 const PORT = parseInt(process.env.MOCK_PORT || "4301", 10);
 const ROOT = path.join(__dirname, "..", "remote-emulator");
 const GATEWAY_PATH = "/gateway/bprgateway";
-// Past the helper's 30 s wait for a gateway answer, inside the recorder's own 60 s request timeout.
-const HELD_ANSWER_MS = 40000;
 const NO_CACHE = { "Cache-Control": "no-store" };
 const CONTENT_TYPES = { ".html": "text/html; charset=utf-8", ".js": "application/javascript; charset=utf-8" };
 const RECORDER_FAULT_STATUS = { "recorder-404": 404, "recorder-503": 503 };
 const DAY_NAMES = ["日", "月", "火", "水", "木", "金", "土"];
+const OTHER_DIALOG =
+  '<div class="htBlock-dialog_wrapper"><div class="htBlock-dialog"><div class="htBlock-dialog_message htBlock-info">' +
+  "<div>Your request has been sent.</div></div></div></div>";
 
 const CLOCK_IN_BUTTON = "1";
 const USER_DATA = {
@@ -48,6 +49,9 @@ function recordPunch(buttonId) {
   const timecard = state.read("timecard");
   if (buttonId === CLOCK_IN_BUTTON) {
     state.write("timecard", { ...timecard, startTime: state.nowHHmm(), endTime: null });
+  } else if (!timecard.startTime && timecard.yesterday && !timecard.yesterday.endTime) {
+    // A shift open since yesterday: this mock lands its clock-out on yesterday's row.
+    state.write("timecard", { ...timecard, yesterday: { ...timecard.yesterday, endTime: state.nowHHmm() } });
   } else {
     state.write("timecard", { ...timecard, endTime: state.nowHHmm() });
   }
@@ -95,15 +99,10 @@ function answerGateway(request, response) {
     const kind = requestKind(fields);
     const { answer, held } = answerFor(kind, fields);
     console.log(`[remote-emulator] gateway ${kind}${held ? " (held)" : ""}`);
-    const send = () => {
-      response.writeHead(200, { "Content-Type": "application/json", ...NO_CACHE });
-      response.end(JSON.stringify(answer));
-    };
-    if (held) {
-      setTimeout(send, HELD_ANSWER_MS);
-    } else {
-      send();
-    }
+    // Held: never answered, as a gateway that hangs. The client's own bound decides, so no number here can drift.
+    if (held) return;
+    response.writeHead(200, { "Content-Type": "application/json", ...NO_CACHE });
+    response.end(JSON.stringify(answer));
   });
 }
 
@@ -113,7 +112,13 @@ function serveFile(response, filePath) {
 }
 
 function serveRecorder(response) {
-  const status = RECORDER_FAULT_STATUS[state.read("fault").fault];
+  const fault = state.read("fault").fault;
+  if (fault === "recorder-503-empty") {
+    response.writeHead(503);
+    response.end();
+    return;
+  }
+  const status = RECORDER_FAULT_STATUS[fault];
   if (status) {
     // An error page with a body, as a real server sends: Chromium fails the navigation on an empty error answer.
     response.writeHead(status, { "Content-Type": CONTENT_TYPES[".html"], ...NO_CACHE });
@@ -159,12 +164,20 @@ function otherDayEntries(date, today) {
   return ["", null, null];
 }
 
+// Only this month's days, as the real page shows one period: on the 1st, yesterday isn't on it.
+function dayEntries(date, today, timecard) {
+  if (date.getDate() === today.getDate()) return todayEntries(timecard);
+  const { yesterday } = timecard;
+  if (yesterday && date.getDate() === today.getDate() - 1) return ["平日", yesterday.startTime, yesterday.endTime];
+  return otherDayEntries(date, today);
+}
+
 function monthRows(today, timecard) {
   const lastDay = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
   const rows = [];
   for (let day = 1; day <= lastDay; day++) {
     const date = new Date(today.getFullYear(), today.getMonth(), day);
-    rows.push(dayRow(date, day === today.getDate() ? todayEntries(timecard) : otherDayEntries(date, today)));
+    rows.push(dayRow(date, dayEntries(date, today, timecard)));
   }
   return rows.join("\n");
 }
@@ -175,8 +188,9 @@ function serveTimecard(response) {
     return;
   }
   const template = fs.readFileSync(path.join(ROOT, "timecard", "index.html"), "utf8");
+  const dialog = state.read("fault").fault === "timecard-other-dialog" ? OTHER_DIALOG : "";
   response.writeHead(200, { "Content-Type": CONTENT_TYPES[".html"], ...NO_CACHE });
-  response.end(template.replace("{{rows}}", monthRows(new Date(), state.read("timecard"))));
+  response.end(template.replace("{{dialog}}", dialog).replace("{{rows}}", monthRows(new Date(), state.read("timecard"))));
 }
 
 const server = http.createServer((request, response) => {
