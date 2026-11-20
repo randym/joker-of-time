@@ -6,20 +6,29 @@
  * env, and they are never logged.
  *
  * Order: requests run one at a time, in arrival order, and are answered in that order; each response carries its
- * request's id. A blank line is ignored. A line that is not JSON, or has no string id, is not answered (it is logged).
+ * request's id. The caller sends a request only after the answer to the one before: what arrives early waits in a
+ * queue the helper doesn't bound. A blank line is ignored. A line that is not JSON, or has no string id, is not answered (it is logged).
  * A line with an id that is not a valid request is answered `invalid_request`, in its turn.
  *
  * Stdin closed: the command in flight finishes and is answered, the queued ones are dropped (their ids logged), the
- * browser is closed, and the process exits 0. Stdout gone: the same, unanswered.
+ * browser is closed (waiting at most browserClose), and the process exits 0. Stdout gone: the same, unanswered.
  *
- * Time: every step waits at most its bound (BOUND_MS), inside the flow, and nothing runs after a step that ran out.
- * Each command's longest run is the sum of its steps' bounds: authenticate 2.5 min, sync 3.5 min, clock-in and
- * clock-out 6.5 min. The helper answers every command within its longest run. A caller's deadline is a hang guard
- * only, and its one action is to end the process; after that the state is unknown and the next start syncs.
+ * Time: every wait on the site or a page is at most its step's bound (BOUND_MS), inside the flow, and nothing runs
+ * after a step that ran out. Each command's longest run is the sum of its steps' bounds: authenticate 2 min 45 s,
+ * sync 3 min 30 s, clock-in and clock-out 7 min 15 s. The browser's own work (making or closing a context or a page,
+ * reading an answer it has already received) has no bound: it is slow only when the browser has hung. A caller's
+ * deadline is a hang guard for that, and its one action is to end the process; after that the state is unknown and
+ * the next start syncs.
  *
  * Punches: the click is the commit point. Before it, a failure means nothing was punched. After it, success needs
  * the gateway's OK and the timecard read again showing the punch; anything else is `punch_unconfirmed`, and the
  * caller syncs before anything else and never repeats the punch blind: the punch may have landed.
+ *
+ * Clock-out reads today's row and, when it has no clock-in, yesterday's: a shift open there (clocked in, not out) is
+ * one past midnight, and its clock-out is sent; the recorder lands it on whichever row it chooses. Yesterday's row is
+ * read only when the timecard page shows it, so not when today begins the page's period. The clock-out is confirmed
+ * by a clock-out on today's row or yesterday's that wasn't there before the click. The timecard answered is always
+ * today's row.
  *
  * Sign-in answers (`account_verify`), read as the recorder's own script reads them (mock-site/reference/js/
  * main.min.js:242-286, 4578-4615; its message for each code at :153-204): OK signs in. NG 112 or 113 (a two-factor
@@ -69,7 +78,7 @@ export type ErrorCode =
   | "unknown";
 
 export interface Timecard {
-  /** Today, YYYY-MM-DD. */
+  /** The day the command started, YYYY-MM-DD. */
   date: string;
   /** Today's 勤務日種別 is 平日 or blank. */
   isWorkingDay: boolean;
@@ -88,6 +97,7 @@ export type Response =
 
 export const BOUND_MS = {
   browserStart: 30_000,
+  browserClose: 10_000,
   pageLoad: 30_000,
   pageState: 15_000,
   /** Under the recorder's own 60 s request timeout, so its save of an unanswered punch never fires while our page is

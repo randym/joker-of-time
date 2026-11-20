@@ -9,13 +9,18 @@ import { AuthenticateRequest, CommandName, ErrorCode, Request, Response, Timecar
 import * as log from "./log";
 import { Failure, FailureKind } from "./pages";
 import * as recorder from "./recorder";
-import { readToday } from "./timecard";
+import { Punches, readTimecard as readRows, TimecardRead } from "./timecard";
 
 interface CommandState {
   request: Request;
   page: Page;
-  /** The latest timecard read; cleared at the click, so after it only a timecard read after the click is answered. */
-  timecard: Timecard | null;
+  /** Taken once as the command starts: one that runs past midnight still reads the rows it began with. */
+  today: Date;
+  yesterday: Date;
+  /** The latest timecard read; moved to beforeTheClick at the click, so after it only a read after the click is
+   * answered. */
+  timecard: TimecardRead | null;
+  beforeTheClick: TimecardRead | null;
   clicked: boolean;
 }
 
@@ -29,7 +34,7 @@ class Refusal extends Error {
   }
 }
 
-function timecardRead(state: CommandState): Timecard {
+function timecardRead(state: CommandState): TimecardRead {
   if (!state.timecard) throw new Error("no timecard read before this step");
   return state.timecard;
 }
@@ -54,33 +59,49 @@ const openTimecard: Step = async (state) => {
 };
 
 const readTimecard: Step = async (state) => {
-  state.timecard = await readToday(state.page, new Date());
+  state.timecard = await readRows(state.page, state.today, state.yesterday);
 };
 
 const refuseIfClockedIn: Step = async (state) => {
-  if (timecardRead(state).clockedInAt) throw new Refusal("already_clocked_in");
+  if (timecardRead(state).today.clockedInAt) throw new Refusal("already_clocked_in");
 };
 
-const refuseUnlessClockedIn: Step = async (state) => {
-  const { clockedInAt, clockedOutAt } = timecardRead(state);
-  if (!clockedInAt) throw new Refusal("not_clocked_in");
-  if (clockedOutAt) throw new Refusal("already_clocked_out");
+/** A clock-out closes today's shift or, when today has no clock-in, one open since yesterday (past midnight). */
+const refuseUnlessShiftOpen: Step = async (state) => {
+  const { today, yesterday } = timecardRead(state);
+  const openSinceYesterday = Boolean(yesterday?.clockedInAt && !yesterday.clockedOutAt);
+  if (!today.clockedInAt && !openSinceYesterday) throw new Refusal("not_clocked_in");
+  if (today.clockedOutAt) throw new Refusal("already_clocked_out");
 };
 
 function punch(kind: recorder.PunchKind): Step {
   return async (state) => {
     const button = await recorder.punchButton(state.page, kind);
     // The commit point: from here a failure can't promise the punch didn't land.
+    state.beforeTheClick = timecardRead(state);
     state.timecard = null;
     state.clicked = true;
     await recorder.press(state.page, button);
   };
 }
 
+function appeared(field: keyof Punches, before: Punches | null, after: Punches | null): boolean {
+  return Boolean(after?.[field]) && !before?.[field];
+}
+
+/** The punch shows where it didn't before the click: a clock-in on today's row; a clock-out on today's, or on
+ * yesterday's, where the recorder may land the end of a shift past midnight. */
 function confirmPunch(kind: recorder.PunchKind): Step {
   return async (state) => {
-    const { clockedInAt, clockedOutAt } = timecardRead(state);
-    if (!(kind === "clock-in" ? clockedInAt : clockedOutAt)) throw new Error(`the timecard doesn't show the ${kind}`);
+    const before = state.beforeTheClick;
+    const after = timecardRead(state);
+    if (!before) throw new Error("no timecard read before the click");
+    const shown =
+      kind === "clock-in"
+        ? appeared("clockedInAt", before.today, after.today)
+        : appeared("clockedOutAt", before.today, after.today) ||
+          appeared("clockedOutAt", before.yesterday, after.yesterday);
+    if (!shown) throw new Error(`the timecard doesn't show the ${kind}`);
   };
 }
 
@@ -92,7 +113,7 @@ const STEPS: Record<CommandName, Step[]> = {
     openSignedInRecorder, punch("clock-in"), openTimecard, readTimecard, confirmPunch("clock-in"),
   ],
   "clock-out": [
-    openSignedInRecorder, openTimecard, readTimecard, refuseUnlessClockedIn,
+    openSignedInRecorder, openTimecard, readTimecard, refuseUnlessShiftOpen,
     openSignedInRecorder, punch("clock-out"), openTimecard, readTimecard, confirmPunch("clock-out"),
   ],
 };
@@ -117,21 +138,29 @@ function codeFor(error: unknown, clicked: boolean): ErrorCode {
 }
 
 function withTimecard(state: CommandState | null): { timecard?: Timecard } {
-  return state?.timecard ? { timecard: state.timecard } : {};
+  return state?.timecard ? { timecard: state.timecard.today } : {};
+}
+
+function commandDays(now: Date): { today: Date; yesterday: Date } {
+  return { today: now, yesterday: new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1) };
 }
 
 /** Runs one request to its response; never throws. */
 export async function run(request: Request, config: Config): Promise<Response> {
+  const days = commandDays(new Date());
   let state: CommandState | null = null;
   try {
     const page = request.name === "authenticate" ? await freshSession(config) : await sessionPage(config);
-    state = { request, page, timecard: null, clicked: false };
+    state = { request, page, ...days, timecard: null, beforeTheClick: null, clicked: false };
     for (const step of STEPS[request.name]) await step(state, config);
     return { id: request.id, ok: true, ...withTimecard(state) };
   } catch (error) {
     const code = codeFor(error, state?.clicked ?? false);
     log.error(`${request.name} ${request.id}: ${code}:`, error instanceof Error ? error.message : error);
-    if (state && code === "punch_unconfirmed") await abandonPage(state.page);
+    // A failed command can leave its page mid-navigation (Chromium's own error page still to come after a failed
+    // load) or with a punch in flight, which the recorder would save and resend: the next command gets another page,
+    // in the same context, so the saved sign-in stays.
+    if (state) await abandonPage(state.page);
     return { id: request.id, ok: false, error: code, ...withTimecard(state) };
   }
 }

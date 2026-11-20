@@ -3,10 +3,10 @@
  * link, the punch, and the script that empties its saved-punch queue. Each outcome is the gateway's own answer,
  * never what is still on screen.
  */
-import { Locator, Page, Request, Response } from "playwright";
+import { errors, Locator, Page, Request, Response } from "playwright";
 import { BOUND_MS } from "./contract";
-import { checkSafeForPassword, checkStatus, Failure, open } from "./pages";
-import { GATEWAY, RECORDER, SAVED_PUNCH_KEY_PREFIXES } from "./selectors";
+import { checkSafeForPassword, checkStatus, Failure, isFinalNavigationAnswer, open } from "./pages";
+import { GATEWAY, RECORDER, SAVED_PUNCH_KEY_PREFIXES, SAVED_SIGN_IN_KEY } from "./selectors";
 
 interface GatewayAnswer {
   result?: string;
@@ -29,25 +29,61 @@ export function emptySavedPunches(prefixes: string[]): void {
 
 export const SAVED_PUNCH_PURGE = { script: emptySavedPunches, prefixes: SAVED_PUNCH_KEY_PREFIXES };
 
-/** The gateway's response to the request isRequest knows. Start it before the action that sends the request. */
-async function gatewayResponse(
-  page: Page,
-  isRequest: (fields: URLSearchParams) => boolean,
-  timeout: number = BOUND_MS.gatewayAnswer
-): Promise<Response> {
-  const matches = (request: Request) =>
+function isGatewayRequest(isRequest: (fields: URLSearchParams) => boolean): (request: Request) => boolean {
+  return (request) =>
     request.method() === "POST" &&
     new URL(request.url()).pathname === GATEWAY.path &&
     isRequest(new URLSearchParams(request.postData() ?? ""));
-  const failed = page
-    .waitForEvent("requestfailed", { predicate: matches, timeout })
-    .then((): never => {
-      throw new Failure("unreachable", "the recorder's gateway could not be reached");
-    });
-  const response = await Promise.race([
-    page.waitForResponse((answer) => matches(answer.request()), { timeout }),
-    failed,
-  ]);
+}
+
+/** The first matching request to finish (its body fully arrived) or fail, within timeout. Every listener goes when it
+ * settles, by cancel too, so a wait that lost a race holds nothing on the page. */
+function requestSettled(
+  page: Page,
+  matches: (request: Request) => boolean,
+  timeout: number,
+  cancel?: AbortSignal
+): Promise<{ request: Request; failed: boolean }> {
+  return new Promise((resolve, reject) => {
+    const settle = () => {
+      clearTimeout(timer);
+      page.off("requestfinished", onFinished);
+      page.off("requestfailed", onFailed);
+      cancel?.removeEventListener("abort", onCancel);
+    };
+    const listener = (failed: boolean) => (request: Request) => {
+      if (!matches(request)) return;
+      settle();
+      resolve({ request, failed });
+    };
+    const onFinished = listener(false);
+    const onFailed = listener(true);
+    const onCancel = () => {
+      settle();
+      reject(new Error("the wait was cancelled"));
+    };
+    const timer = setTimeout(() => {
+      settle();
+      reject(new errors.TimeoutError(`no answer from the recorder's gateway in ${timeout} ms`));
+    }, timeout);
+    page.on("requestfinished", onFinished);
+    page.on("requestfailed", onFailed);
+    cancel?.addEventListener("abort", onCancel);
+  });
+}
+
+/** The gateway's response to the request isRequest knows, status checked. Start it before the action that sends the
+ * request. */
+async function gatewayResponse(
+  page: Page,
+  isRequest: (fields: URLSearchParams) => boolean,
+  timeout: number = BOUND_MS.gatewayAnswer,
+  cancel?: AbortSignal
+): Promise<Response> {
+  const { request, failed } = await requestSettled(page, isGatewayRequest(isRequest), timeout, cancel);
+  if (failed) throw new Failure("unreachable", "the recorder's gateway could not be reached");
+  const response = await request.response();
+  if (!response) throw new Failure("server-error", "the recorder's gateway gave no response");
   checkStatus(response.status(), "the recorder's gateway");
   return response;
 }
@@ -55,9 +91,10 @@ async function gatewayResponse(
 async function gatewayAnswer(
   page: Page,
   isRequest: (fields: URLSearchParams) => boolean,
-  timeout: number = BOUND_MS.gatewayAnswer
+  timeout?: number,
+  cancel?: AbortSignal
 ): Promise<GatewayAnswer> {
-  const response = await gatewayResponse(page, isRequest, timeout);
+  const response = await gatewayResponse(page, isRequest, timeout, cancel);
   try {
     return (await response.json()) as GatewayAnswer;
   } catch {
@@ -69,11 +106,17 @@ async function gatewayAnswer(
  * or its account window when no sign-in is saved. A failed check still shows the name and the punch buttons
  * (main.min.js:4927-4947), so the screen alone can't say. */
 export async function openRecorder(page: Page, url: URL): Promise<"signed-in" | "signed-out"> {
-  const loadCheck = gatewayAnswer(page, GATEWAY.isLoadCheck, BOUND_MS.pageLoad + BOUND_MS.gatewayAnswer);
+  const loser = new AbortController();
+  const loadCheck = gatewayAnswer(page, GATEWAY.isLoadCheck, BOUND_MS.pageLoad + BOUND_MS.gatewayAnswer, loser.signal);
   const accountWindow = open(page, url).then(() =>
     page.locator(RECORDER.accountWindow).waitFor({ state: "visible", timeout: BOUND_MS.gatewayAnswer })
   );
-  const first = await Promise.race([loadCheck, accountWindow.then(() => "account window" as const)]);
+  let first;
+  try {
+    first = await Promise.race([loadCheck, accountWindow.then(() => "account window" as const)]);
+  } finally {
+    loser.abort();
+  }
   if (first === "account window") return "signed-out";
   if (first.result === "OK") return "signed-in";
   if (first.code === GATEWAY.siteFailureCode || !first.result) {
@@ -89,11 +132,17 @@ function signInFailure(code: string): Failure {
 }
 
 export async function signIn(page: Page, login: string, password: string): Promise<void> {
-  await page.locator(RECORDER.accountId).fill(login);
   checkSafeForPassword(page);
+  await page.locator(RECORDER.accountId).fill(login);
   await page.locator(RECORDER.accountPassword).fill(password);
   const [answer] = await Promise.all([gatewayAnswer(page, GATEWAY.isSignIn), page.locator(RECORDER.accountOk).click()]);
   if (answer.result !== "OK") throw signInFailure(answer.code ?? "");
+  // The sign-in lasts only once the recorder has saved it and shows the name: a command before that finds it signed out.
+  await page.waitForFunction(
+    ([key, name]) => localStorage.getItem(key) !== null && Boolean(document.querySelector(name)?.textContent?.trim()),
+    [SAVED_SIGN_IN_KEY, RECORDER.employeeName],
+    { timeout: BOUND_MS.pageState }
+  );
 }
 
 /** Opens the timecard as a person would: the menu, its timecard item, and the recorder's own move to the URL its
@@ -103,7 +152,7 @@ export async function openTimecardFromMenu(page: Page): Promise<void> {
   await page.locator(RECORDER.menuIcon).click();
   const [, navigation] = await Promise.all([
     gatewayResponse(page, GATEWAY.isTimecardLink),
-    page.waitForResponse((response) => response.request().isNavigationRequest() && response.frame() === page.mainFrame(), {
+    page.waitForResponse((response) => isFinalNavigationAnswer(page, response), {
       timeout: BOUND_MS.gatewayAnswer + BOUND_MS.pageLoad,
     }),
     page.locator(RECORDER.timecardMenuItem).click(),

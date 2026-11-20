@@ -28,10 +28,17 @@ async function newPage(made: BrowserContext): Promise<Page> {
   const opened = await made.newPage();
   opened.setDefaultTimeout(BOUND_MS.pageState);
   opened.setDefaultNavigationTimeout(BOUND_MS.pageLoad);
+  // Every step on a crashed page fails: the next command gets another.
+  opened.once("crash", () => {
+    log.error("the page crashed");
+    if (page === opened) page = null;
+    abandonPage(opened);
+  });
   return opened;
 }
 
-/** The session's page, made again when it was closed (after an unconfirmed punch) or the browser was restarted. */
+/** The session's page, made again when it was closed (after a failed command), it crashed, or the browser was
+ * restarted. */
 export async function sessionPage(config: Config): Promise<Page> {
   await liveBrowser(config);
   if (!context) context = await newContext(config);
@@ -48,15 +55,28 @@ export async function freshSession(config: Config): Promise<Page> {
   return page;
 }
 
-/** Closes the page after an unconfirmed punch: stops its request in flight and the recorder's own save of it. */
+/** Closes a page no command may use again: after a failed command, or after it crashed. */
 export async function abandonPage(abandoned: Page): Promise<void> {
   try {
     await abandoned.close();
   } catch (error) {
-    log.error("could not close the page after an unconfirmed punch:", error);
+    log.error("could not close the page:", error);
   }
 }
 
+/** Waits at most its bound: the process exits after it either way, and Playwright kills a browser it launched then. */
 export async function closeBrowser(): Promise<void> {
-  if (browser) await browser.close();
+  if (!browser) return;
+  let timer: NodeJS.Timeout | undefined;
+  const ranOut = new Promise<void>((resolve) => {
+    timer = setTimeout(() => {
+      log.error(`the browser did not close in ${BOUND_MS.browserClose} ms`);
+      resolve();
+    }, BOUND_MS.browserClose);
+  });
+  try {
+    await Promise.race([browser.close(), ranOut]);
+  } finally {
+    clearTimeout(timer);
+  }
 }

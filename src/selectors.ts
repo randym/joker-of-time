@@ -8,6 +8,7 @@ export const RECORDER = {
   accountId: ".modal-window-account #id",
   accountPassword: ".modal-window-account #password",
   accountOk: ".modal-window-account .btn-control-message",
+  employeeName: "#employee_name",
   menuIcon: "#menu_icon",
   timecardMenuItem: "ul#menu a:has-text('タイムカード')",
   clockIn: "ul#buttons .record-clock-in",
@@ -21,7 +22,9 @@ export const TIMECARD = {
   workDayType: "td[data-ht-sort-index='WORK_DAY_TYPE'], td.work_day_type",
   start: "td[data-ht-sort-index='START_TIMERECORD']",
   end: "td[data-ht-sort-index='END_TIMERECORD']",
-  sessionExpired: ".htBlock-dialog_message",
+  // Its message, from the saved page (mock-site/reference/kot-timecard-session-expired.html): the page shows other
+  // dialogs over a readable table too.
+  sessionExpired: ".htBlock-dialog_message:has-text('Your session has expired')",
 } as const;
 
 /** The recorder's gateway, and each request the recorder sends it, known by its form fields. */
@@ -39,6 +42,9 @@ export const GATEWAY = {
   signInTwoFactorCodes: ["112", "113"],
   signInRefusedCodes: ["002", "003", "004", "005", "006", "007", "008", "009", "010", "011", "012", "101", "102", "110"],
 };
+
+/** localStorage key of the recorder's saved sign-in, written once a sign-in is accepted (main.min.js:415, 4620). */
+export const SAVED_SIGN_IN_KEY = "PARSONAL_BROWSER_RECORDER@SETTING";
 
 /** localStorage keys of the punches the recorder saved to resend on its next load: every account's queue (the
  * account's token is the key's suffix), and the _TMP and count queues, which it resends the same way. */
