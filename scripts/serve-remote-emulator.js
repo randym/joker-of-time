@@ -51,6 +51,8 @@ const USER_DATA = {
     ],
   },
 };
+// Accepted, but with no name to show: the recorder saves the sign-in and draws nothing.
+const USER_DATA_WITHOUT_NAME = { ...USER_DATA, user: { ...USER_DATA.user, name: "" } };
 
 function requestKind(fields) {
   if (fields.get("page_id") === "get_environment") return "environment";
@@ -74,14 +76,10 @@ function recordPunch(buttonId) {
   }
 }
 
-function signIn(fault) {
+function signIn(userData) {
   if (!state.read("credentials").valid) return { result: "NG", code: "010" };
   state.write("authentication", { authenticated: true });
-  // Accepted, but with no name to show: the recorder saves the sign-in and draws nothing.
-  if (fault === "sign-in-ok-without-name") {
-    return { result: "OK", user_data: { ...USER_DATA, user: { ...USER_DATA.user, name: "" } } };
-  }
-  return { result: "OK", user_data: USER_DATA };
+  return { result: "OK", user_data: userData };
 }
 
 function answerFor(kind, fields) {
@@ -91,7 +89,8 @@ function answerFor(kind, fields) {
       return { answer: { result: "OK", environment: {} } };
     case "sign-in":
       if (fault === "sign-in-998") return { answer: { result: "NG", code: "998" } };
-      return { answer: signIn(fault), held: fault === "sign-in-held" };
+      if (fault === "sign-in-ok-without-name") return { answer: signIn(USER_DATA_WITHOUT_NAME) };
+      return { answer: signIn(USER_DATA), held: fault === "sign-in-held" };
     case "load-check":
       if (fault === "load-check-998") return { answer: { result: "NG", code: "998" } };
       if (!state.read("authentication").authenticated) return { answer: { result: "NG", code: "001" } };
