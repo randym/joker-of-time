@@ -1,0 +1,74 @@
+"use strict";
+
+/**
+ * remote-emulator's state: one JSON file per fact, read by the server on every request and written by
+ * scripts/write-remote-emulator-state.js, the server (sign-in, punches) and the helper's check.
+ * MOCK_STATE_DIR moves the files, so the check never overwrites the state yarn start's mock is using.
+ */
+const fs = require("fs");
+const path = require("path");
+
+const DIRECTORY = process.env.MOCK_STATE_DIR ? path.resolve(process.env.MOCK_STATE_DIR) : __dirname;
+
+const DEFAULTS = {
+  // Whether the gateway accepts the recorder's saved sign-in on load; a successful sign-in sets it.
+  authentication: { authenticated: false },
+  // Whether the gateway accepts the ID and password at sign-in.
+  credentials: { valid: true },
+  timecard: { workingDay: true, startTime: null, endTime: null },
+  // One of FAULTS, or null.
+  fault: { fault: null },
+};
+
+const FAULTS = [
+  "recorder-404",
+  "recorder-503",
+  "sign-in-998",
+  "sign-in-held",
+  "timecard-link-held",
+  "punch-998",
+  "punch-held",
+  "timecard-session-expired",
+];
+
+const TIMECARD_STATES = ["not-working", "working-not-clocked-in", "clocked-in", "clocked-out"];
+
+function file(name) {
+  return path.join(DIRECTORY, `.${name}-state.json`);
+}
+
+function read(name) {
+  try {
+    return JSON.parse(fs.readFileSync(file(name), "utf8"));
+  } catch (error) {
+    if (error.code === "ENOENT") return DEFAULTS[name];
+    throw error;
+  }
+}
+
+function write(name, value) {
+  fs.mkdirSync(DIRECTORY, { recursive: true });
+  fs.writeFileSync(file(name), JSON.stringify(value, null, 2) + "\n", "utf8");
+}
+
+function nowHHmm() {
+  const now = new Date();
+  return String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0");
+}
+
+function timecardFor(stateName, startTime, endTime) {
+  switch (stateName) {
+    case "not-working":
+      return { workingDay: false, startTime: null, endTime: null };
+    case "working-not-clocked-in":
+      return { workingDay: true, startTime: null, endTime: null };
+    case "clocked-in":
+      return { workingDay: true, startTime: startTime || nowHHmm(), endTime: null };
+    case "clocked-out":
+      return { workingDay: true, startTime: startTime || "08:54", endTime: endTime || nowHHmm() };
+    default:
+      throw new Error(`Unknown timecard state: ${stateName} (${TIMECARD_STATES.join(" | ")})`);
+  }
+}
+
+module.exports = { FAULTS, TIMECARD_STATES, read, write, nowHHmm, timecardFor };

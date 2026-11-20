@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Cache-Control" content="no-cache">
+  <title>KING OF TIME 勤怠管理 - タイムカード</title>
+  <style>
+    body { font-family: system-ui, sans-serif; padding: 1rem; }
+    .htBlock-adjastableTableF table { border-collapse: collapse; width: 100%; }
+    .htBlock-adjastableTableF th, .htBlock-adjastableTableF td { border: 1px solid #ccc; padding: 0.5rem; }
+    .specific-normal_record_sign { margin-right: 0.25rem; }
+  </style>
+</head>
+<body>
+  <div class="htBlock-body">
+    <h1 class="htBlock-pageTitleSticky"><span>タイムカード</span></h1>
+    <div class="htBlock-mainContents">
+      <h4 class="htBlock-box_subTitle">日別データ</h4>
+      <div class="htBlock-adjastableTableF">
+        <table>
+          <thead>
+            <tr>
+              <th class="htBlock-adjastableTableF_actionRow"><p>申請</p></th>
+              <th class="specific_date" data-ht-sort-index="WORK_DAY"><p>日付</p></th>
+              <th class="schedule" data-ht-sort-index="SCHEDULE"><p>スケジュール</p></th>
+              <th class="work_day_type" data-ht-sort-index="WORK_DAY_TYPE"><p>勤務日<br>種別</p></th>
+              <th class="start_end_timerecord specific_record" data-ht-sort-index="START_TIMERECORD"><p>出勤</p></th>
+              <th class="start_end_timerecord specific_record" data-ht-sort-index="END_TIMERECORD"><p>退勤</p></th>
+            </tr>
+          </thead>
+          <tbody>
+{{rows}}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

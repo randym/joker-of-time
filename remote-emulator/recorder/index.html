@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Cache-Control" content="no-cache">
+  <title>My Recorder | KING OF TIME</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 0; padding: 1rem 2rem; }
+    header { display: flex; justify-content: flex-end; position: relative; }
+    #menu_icon { cursor: pointer; font-size: 1.5rem; padding: 0.25rem 0.5rem; }
+    #menu { position: absolute; top: 2.5rem; right: 0; list-style: none; margin: 0; padding: 0.5rem; background: #fff; border: 1px solid #ccc; }
+    #menu .menu-item a { display: block; padding: 0.5rem 1rem; }
+    #employee_name { font-weight: bold; font-size: 1.2rem; min-height: 1.5rem; }
+    ul#buttons { list-style: none; padding: 0; display: flex; gap: 1rem; }
+    .record-btn-inner { padding: 1rem 1.5rem; cursor: pointer; border: 1px solid #333; }
+    #modal_wrapper { position: fixed; inset: 0; }
+    #modal_back { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.5); }
+    #modal_window { position: relative; margin: 4rem auto; max-width: 360px; background: #fff; padding: 1.5rem; }
+    .input-text { display: block; width: 100%; box-sizing: border-box; margin: 0.25rem 0 0.75rem; padding: 0.5rem; }
+    .btn-control-inner { display: inline-block; padding: 0.5rem 1.5rem; border: 1px solid #333; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <header>
+    <div id="menu_icon" class="menu-icon">&#9776;</div>
+    <ul id="menu" class="menu" style="display:none"></ul>
+  </header>
+  <div class="names-area">
+    <div id="employee_name" class="text-bold text-x-large"></div>
+  </div>
+  <ul id="buttons" class="btn-wrapper record-button-align-center"></ul>
+  <div id="notification_wrapper"><div id="notification_content"></div></div>
+  <div id="modal_wrapper" class="modal-wrapper" style="display:none">
+    <div id="modal_back" class="modal-back"></div>
+    <div id="modal_window" class="modal-window"></div>
+  </div>
+  <script src="recorder.js"></script>
+</body>
+</html>
