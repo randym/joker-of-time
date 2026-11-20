@@ -23,6 +23,7 @@ const state = require("../remote-emulator/state");
 const LOGIN = "check-user";
 const SENTINEL_PASSWORD = "sentinel-password-7f3a";
 const ANSWER_DEADLINE_MS = 120000;
+const MOCK_START_DEADLINE_MS = 10000;
 const HH_MM = /^\d{2}:\d{2}$/;
 
 const failures = [];
@@ -42,17 +43,32 @@ function freePort() {
   });
 }
 
+// Every case needs the mock: one that dies or never comes up fails the check at once, with its stderr.
 function startMock(port) {
   const mock = spawn("node", [path.join(rootDir, "scripts", "serve-remote-emulator.js")], {
     env: { ...process.env, MOCK_PORT: String(port) },
   });
-  readline.createInterface({ input: mock.stdout }).on("line", (line) => mockLog.push(line));
-  return new Promise((resolve) => {
-    const ready = setInterval(() => {
-      if (!mockLog.some((line) => line.includes("Mock King of Time recorder at"))) return;
-      clearInterval(ready);
+  let stderr = "";
+  mock.stderr.on("data", (chunk) => (stderr += chunk));
+  return new Promise((resolve, reject) => {
+    const fail = (reason) => {
+      clearTimeout(deadline);
+      mock.kill();
+      reject(new Error(`the mock did not start (${reason})${stderr ? `:\n${stderr}` : ""}`));
+    };
+    const deadline = setTimeout(() => fail(`not up in ${MOCK_START_DEADLINE_MS} ms`), MOCK_START_DEADLINE_MS);
+    const onExit = (code) => fail(`exited ${code}`);
+    const onError = (error) => fail(error.message);
+    mock.once("exit", onExit);
+    mock.once("error", onError);
+    readline.createInterface({ input: mock.stdout }).on("line", (line) => {
+      mockLog.push(line);
+      if (!line.includes("Mock King of Time recorder at")) return;
+      clearTimeout(deadline);
+      mock.off("exit", onExit);
+      mock.off("error", onError);
       resolve(mock);
-    }, 50);
+    });
   });
 }
 
@@ -99,10 +115,10 @@ function authenticate(daemon, password = SENTINEL_PASSWORD) {
   return daemon.ask(request("authenticate", { login: LOGIN, password }));
 }
 
-function setMock({ authenticated, validCredentials = true, timecard, fault = null }) {
+function setMock({ authenticated, validCredentials = true, timecard, yesterday, fault = null }) {
   state.write("fault", { fault });
   state.write("credentials", { valid: validCredentials });
-  if (timecard) state.write("timecard", state.timecardFor(timecard));
+  if (timecard) state.write("timecard", { ...state.timecardFor(timecard), ...(yesterday && { yesterday }) });
   if (authenticated !== undefined) state.write("authentication", { authenticated });
 }
 
@@ -191,12 +207,20 @@ async function noSavedSignIn(daemon) {
 
 async function pageAnswers(daemon) {
   await signedInAgain(daemon);
-  const cases = [["recorder-404", "not_found"], ["recorder-503", "server_error"], ["timecard-session-expired", "authentication_required"]];
+  const cases = [
+    ["recorder-404", "not_found"],
+    ["recorder-503", "server_error"],
+    ["recorder-503-empty", "server_error"],
+    ["timecard-session-expired", "authentication_required"],
+  ];
   for (const [fault, error] of cases) {
     setMock({ authenticated: true, fault });
     const answer = await daemon.ask(request("sync"));
     check(`${fault}: ${error}`, answer.error === error, JSON.stringify(answer));
   }
+  setMock({ authenticated: true, fault: "timecard-other-dialog" });
+  const read = await daemon.ask(request("sync"));
+  check("another dialog over a readable timecard: the timecard read", read.ok && read.timecard?.date === today(), JSON.stringify(read));
 }
 
 async function signInFailures(daemon) {
@@ -217,14 +241,13 @@ async function heldBeforeTheClick(daemon) {
   check("an answer held before the click: timeout, and no punch sent", answer.error === "timeout" && sent === 0 && state.read("timecard").startTime === null, `${JSON.stringify(answer)}, punches sent ${sent}`);
 }
 
+// The recorder saves an unanswered punch only at its own 60 s timeout, after the helper has closed the page: the
+// guard against a resend is the 998 case's.
 async function punchLeftUnanswered(daemon) {
   await signedInAgain(daemon);
   setMock({ authenticated: true, timecard: "working-not-clocked-in", fault: "punch-held" });
   const answer = await daemon.ask(request("clock-in"));
-  setMock({ authenticated: true });
-  const after = await daemon.ask(request("sync"));
-  const landed = after.ok && HH_MM.test(after.timecard.clockedInAt || "");
-  check("a punch left unanswered: punch_unconfirmed, no timecard from before the click; the punch did land", answer.error === "punch_unconfirmed" && answer.timecard === undefined && landed, `${JSON.stringify(answer)} then ${JSON.stringify(after)}`);
+  check("a punch left unanswered: punch_unconfirmed, with no timecard from before the click", answer.error === "punch_unconfirmed" && answer.timecard === undefined, JSON.stringify(answer));
 }
 
 async function punchAnswered998(daemon) {
@@ -236,6 +259,20 @@ async function punchAnswered998(daemon) {
   const next = await daemon.ask(request("clock-in"));
   const resent = mockLines("gateway resend") - resends;
   check("a punch answered 998: punch_unconfirmed, and the next clock command resends nothing", answer.error === "punch_unconfirmed" && next.ok && resent === 0, `${JSON.stringify(answer)} then ${JSON.stringify(next)}, resent ${resent}`);
+}
+
+async function shiftsPastMidnight(daemon) {
+  // On the 1st, yesterday is on last month's page, which the helper doesn't read (the contract).
+  const yesterdayShown = new Date().getDate() > 1;
+  await signedInAgain(daemon);
+  setMock({ authenticated: true, timecard: "working-not-clocked-in", yesterday: { startTime: "22:00", endTime: null } });
+  const open = await daemon.ask(request("clock-out"));
+  const clockedOut = yesterdayShown ? open.ok && open.timecard?.date === today() : open.error === "not_clocked_in";
+  check(`a shift open since yesterday, clocked out after midnight: ${yesterdayShown ? "ok" : "not_clocked_in on the 1st"}`, clockedOut, JSON.stringify(open));
+  await signedInAgain(daemon);
+  setMock({ authenticated: true, timecard: "working-not-clocked-in", yesterday: { startTime: "22:00", endTime: "06:00" } });
+  const closed = await daemon.ask(request("clock-out"));
+  check("nothing open today or since yesterday: not_clocked_in", closed.error === "not_clocked_in", JSON.stringify(closed));
 }
 
 async function stdinClosedMidPunch(recorderUrl) {
@@ -287,6 +324,7 @@ async function runCases(daemon, recorderUrl, mock) {
   await heldBeforeTheClick(daemon);
   await punchLeftUnanswered(daemon);
   await punchAnswered998(daemon);
+  await shiftsPastMidnight(daemon);
   const closedEarly = await stdinClosedMidPunch(recorderUrl);
   await insecureUrlRefused();
   await siteUnreachable(daemon, mock);
