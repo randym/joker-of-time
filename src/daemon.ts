@@ -52,7 +52,9 @@ async function drain(): Promise<void> {
 }
 
 function startDraining(): void {
-  drain().catch((error) => log.error("the queue stopped:", error));
+  drain().catch((error) => {
+    log.error("the queue stopped:", error);
+  });
 }
 
 function stop(reason: string): void {
@@ -60,7 +62,11 @@ function stop(reason: string): void {
   const dropped = queue.splice(0).map((queued) => queued.id);
   log.info(`${reason}; dropped:`, dropped.length > 0 ? dropped.join(", ") : "none");
   lines?.close();
-  if (!running) shutDown().catch((error) => log.error("could not shut down:", error));
+  if (!running) {
+    shutDown().catch((error) => {
+      log.error("could not shut down:", error);
+    });
+  }
 }
 
 function enqueue(queued: Queued): void {
