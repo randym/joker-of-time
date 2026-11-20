@@ -4,7 +4,7 @@
  * starts the mock on a free port, and drives one daemon over stdio as the Swift app will: every mock state with every
  * command, then one case per decision the matrix can't reach. Runs in the box on its Chromium: the preload
  * (scripts/check-helper-chromium.js) swaps WebKit's launch, and the shipped code stays WebKit.
- * Usage: yarn check:helper   (about five minutes: three cases wait out the helper's 30 s gateway bound)
+ * Usage: yarn check:helper   (about three minutes, most of it five cases waiting out one of the helper's bounds)
  */
 "use strict";
 
