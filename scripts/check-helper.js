@@ -1,0 +1,318 @@
+#!/usr/bin/env node
+/**
+ * The helper's check against the mock King of Time (remote-emulator). It builds the helper unbaked with its logs,
+ * starts the mock on a free port, and drives one daemon over stdio as the Swift app will: every mock state with every
+ * command, then one case per decision the matrix can't reach. Runs in the box on its Chromium: the preload
+ * (scripts/check-helper-chromium.js) swaps WebKit's launch, and the shipped code stays WebKit.
+ * Usage: yarn check:helper   (about five minutes: three cases wait out the helper's 30 s gateway bound)
+ */
+"use strict";
+
+const { spawn, execFileSync } = require("child_process");
+const fs = require("fs");
+const net = require("net");
+const os = require("os");
+const path = require("path");
+const readline = require("readline");
+
+const rootDir = path.resolve(__dirname, "..");
+const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "check-helper-"));
+process.env.MOCK_STATE_DIR = path.join(workDir, "state");
+const state = require("../remote-emulator/state");
+
+const LOGIN = "check-user";
+const SENTINEL_PASSWORD = "sentinel-password-7f3a";
+const ANSWER_DEADLINE_MS = 120000;
+const HH_MM = /^\d{2}:\d{2}$/;
+
+const failures = [];
+let mockLog = [];
+
+function check(name, passed, detail) {
+  console.log(`${passed ? "ok  " : "FAIL"} ${name}${passed ? "" : `: ${detail}`}`);
+  if (!passed) failures.push(name);
+}
+
+function freePort() {
+  return new Promise((resolve) => {
+    const server = net.createServer().listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+function startMock(port) {
+  const mock = spawn("node", [path.join(rootDir, "scripts", "serve-remote-emulator.js")], {
+    env: { ...process.env, MOCK_PORT: String(port) },
+  });
+  readline.createInterface({ input: mock.stdout }).on("line", (line) => mockLog.push(line));
+  return new Promise((resolve) => {
+    const ready = setInterval(() => {
+      if (!mockLog.some((line) => line.includes("Mock King of Time recorder at"))) return;
+      clearInterval(ready);
+      resolve(mock);
+    }, 50);
+  });
+}
+
+function startDaemon(recorderUrl) {
+  const daemon = spawn("node", ["-r", path.join(__dirname, "check-helper-chromium.js"), path.join(workDir, "dist", "cli.js")], {
+    env: { ...process.env, KOT_RECORDER_URL: recorderUrl, JOT_DEV: "1", NODE_PATH: path.join(rootDir, "node_modules") },
+  });
+  const answers = [];
+  const waiting = new Map();
+  let stderr = "";
+  daemon.stderr.on("data", (chunk) => (stderr += chunk));
+  readline.createInterface({ input: daemon.stdout }).on("line", (line) => {
+    const answer = JSON.parse(line);
+    answers.push(answer);
+    waiting.get(answer.id)?.(answer);
+  });
+  const answerTo = (id) =>
+    new Promise((resolve, reject) => {
+      waiting.set(id, resolve);
+      setTimeout(() => reject(new Error(`no answer to ${id} in ${ANSWER_DEADLINE_MS} ms`)), ANSWER_DEADLINE_MS);
+    });
+  const exited = new Promise((resolve) => daemon.on("exit", (code) => resolve(code)));
+  return {
+    answers,
+    exited,
+    stdout: () => answers.map((answer) => JSON.stringify(answer)).join("\n"),
+    stderr: () => stderr,
+    send: (line) => daemon.stdin.write(line + "\n"),
+    ask: (request) => {
+      daemon.stdin.write(JSON.stringify(request) + "\n");
+      return answerTo(request.id);
+    },
+    close: () => daemon.stdin.end(),
+  };
+}
+
+let requestCount = 0;
+function request(name, extra = {}) {
+  requestCount += 1;
+  return { id: `${name}-${requestCount}`, name, ...extra };
+}
+
+function authenticate(daemon, password = SENTINEL_PASSWORD) {
+  return daemon.ask(request("authenticate", { login: LOGIN, password }));
+}
+
+function setMock({ authenticated, validCredentials = true, timecard, fault = null }) {
+  state.write("fault", { fault });
+  state.write("credentials", { valid: validCredentials });
+  if (timecard) state.write("timecard", state.timecardFor(timecard));
+  if (authenticated !== undefined) state.write("authentication", { authenticated });
+}
+
+function mockLines(text) {
+  return mockLog.filter((line) => line.includes(text)).length;
+}
+
+function today() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
+/** What each command should answer in each mock state. */
+function expected(command, { authenticated, validCredentials, timecard }) {
+  if (command === "authenticate") return validCredentials ? { ok: true } : { ok: false, error: "invalid_credentials" };
+  if (!authenticated) return { ok: false, error: "authentication_required" };
+  if (command === "sync") return { ok: true, timecard };
+  if (command === "clock-in") {
+    return ["clocked-in", "clocked-out"].includes(timecard) ? { ok: false, error: "already_clocked_in" } : { ok: true, punched: "clockedInAt" };
+  }
+  if (timecard === "clocked-in") return { ok: true, punched: "clockedOutAt" };
+  return { ok: false, error: timecard === "clocked-out" ? "already_clocked_out" : "not_clocked_in" };
+}
+
+function timecardMatches(timecard, stateName) {
+  const shown = state.timecardFor(stateName);
+  return (
+    timecard.isWorkingDay === shown.workingDay &&
+    timecard.clockedInAt === shown.startTime &&
+    timecard.clockedOutAt === shown.endTime &&
+    timecard.date === today()
+  );
+}
+
+function answerMatches(answer, want, stateName) {
+  if (answer.ok !== want.ok) return false;
+  if (!want.ok) return answer.error === want.error && (want.error === "authentication_required" || want.error === "invalid_credentials" || Boolean(answer.timecard));
+  if (want.timecard) return Boolean(answer.timecard) && timecardMatches(answer.timecard, stateName);
+  if (want.punched) return Boolean(answer.timecard) && HH_MM.test(answer.timecard[want.punched] || "");
+  return answer.timecard === undefined;
+}
+
+async function runMatrix(daemon) {
+  for (const timecard of state.TIMECARD_STATES) {
+    for (const authenticated of [true, false]) {
+      for (const validCredentials of [true, false]) {
+        for (const command of ["authenticate", "sync", "clock-in", "clock-out"]) {
+          setMock({ timecard });
+          await authenticate(daemon);
+          setMock({ authenticated, validCredentials, timecard });
+          const answer = await (command === "authenticate" ? authenticate(daemon) : daemon.ask(request(command)));
+          const want = expected(command, { authenticated, validCredentials, timecard });
+          check(`${command} | ${timecard}, authenticated ${authenticated}, credentials ${validCredentials ? "valid" : "invalid"}`, answerMatches(answer, want, timecard), `wanted ${JSON.stringify(want)}, got ${JSON.stringify(answer)}`);
+        }
+      }
+    }
+  }
+}
+
+async function signedInAgain(daemon, timecard = "working-not-clocked-in") {
+  setMock({ timecard });
+  await authenticate(daemon);
+}
+
+async function linesOutOfStep(daemon) {
+  await signedInAgain(daemon);
+  setMock({ authenticated: true });
+  const before = daemon.answers.length;
+  daemon.send("");
+  daemon.send("not json");
+  daemon.send(JSON.stringify({ id: "bad-request", name: "nope" }));
+  const sync = request("sync");
+  await daemon.ask(sync);
+  const answers = daemon.answers.slice(before);
+  const ids = answers.map((answer) => answer.id).join(",");
+  check("lines out of step: a bad line is answered in its turn, with its id", ids === `bad-request,${sync.id}` && answers[0].error === "invalid_request", JSON.stringify(answers));
+}
+
+async function noSavedSignIn(daemon) {
+  setMock({ validCredentials: false, timecard: "working-not-clocked-in" });
+  await authenticate(daemon);
+  setMock({ authenticated: true });
+  const answer = await daemon.ask(request("sync"));
+  check("no saved sign-in (the account window): authentication_required", answer.error === "authentication_required", JSON.stringify(answer));
+}
+
+async function pageAnswers(daemon) {
+  await signedInAgain(daemon);
+  const cases = [["recorder-404", "not_found"], ["recorder-503", "server_error"], ["timecard-session-expired", "authentication_required"]];
+  for (const [fault, error] of cases) {
+    setMock({ authenticated: true, fault });
+    const answer = await daemon.ask(request("sync"));
+    check(`${fault}: ${error}`, answer.error === error, JSON.stringify(answer));
+  }
+}
+
+async function signInFailures(daemon) {
+  setMock({ timecard: "working-not-clocked-in", fault: "sign-in-998" });
+  const failing = await authenticate(daemon);
+  check("sign-in answered 998: server_error, not invalid_credentials", failing.error === "server_error", JSON.stringify(failing));
+  setMock({ timecard: "working-not-clocked-in", fault: "sign-in-held" });
+  const held = await authenticate(daemon);
+  check("sign-in held past the bound: timeout, not invalid_credentials", held.error === "timeout", JSON.stringify(held));
+}
+
+async function heldBeforeTheClick(daemon) {
+  await signedInAgain(daemon);
+  setMock({ authenticated: true, timecard: "working-not-clocked-in", fault: "timecard-link-held" });
+  const punches = mockLines("gateway punch");
+  const answer = await daemon.ask(request("clock-in"));
+  const sent = mockLines("gateway punch") - punches;
+  check("an answer held before the click: timeout, and no punch sent", answer.error === "timeout" && sent === 0 && state.read("timecard").startTime === null, `${JSON.stringify(answer)}, punches sent ${sent}`);
+}
+
+async function punchLeftUnanswered(daemon) {
+  await signedInAgain(daemon);
+  setMock({ authenticated: true, timecard: "working-not-clocked-in", fault: "punch-held" });
+  const answer = await daemon.ask(request("clock-in"));
+  setMock({ authenticated: true });
+  const after = await daemon.ask(request("sync"));
+  const landed = after.ok && HH_MM.test(after.timecard.clockedInAt || "");
+  check("a punch left unanswered: punch_unconfirmed, no timecard from before the click; the punch did land", answer.error === "punch_unconfirmed" && answer.timecard === undefined && landed, `${JSON.stringify(answer)} then ${JSON.stringify(after)}`);
+}
+
+async function punchAnswered998(daemon) {
+  await signedInAgain(daemon);
+  setMock({ authenticated: true, timecard: "working-not-clocked-in", fault: "punch-998" });
+  const answer = await daemon.ask(request("clock-in"));
+  setMock({ authenticated: true });
+  const resends = mockLines("gateway resend");
+  const next = await daemon.ask(request("clock-in"));
+  const resent = mockLines("gateway resend") - resends;
+  check("a punch answered 998: punch_unconfirmed, and the next clock command resends nothing", answer.error === "punch_unconfirmed" && next.ok && resent === 0, `${JSON.stringify(answer)} then ${JSON.stringify(next)}, resent ${resent}`);
+}
+
+async function stdinClosedMidPunch(recorderUrl) {
+  const daemon = startDaemon(recorderUrl);
+  await signedInAgain(daemon);
+  setMock({ authenticated: true, timecard: "working-not-clocked-in" });
+  const punch = request("clock-in");
+  daemon.send(JSON.stringify(punch));
+  daemon.send(JSON.stringify(request("sync")));
+  daemon.close();
+  const code = await daemon.exited;
+  const answered = daemon.answers.find((answer) => answer.id === punch.id);
+  check("stdin closed mid-punch: the punch answered, the queued command dropped, the browser closed, exit 0", code === 0 && answered?.ok === true && daemon.answers.length === 2, `exit ${code}, ${JSON.stringify(daemon.answers)}`);
+  return daemon;
+}
+
+async function insecureUrlRefused() {
+  const daemon = startDaemon("http://example.com/recorder/");
+  const code = await daemon.exited;
+  check("KOT_RECORDER_URL neither https nor loopback: the daemon refuses to start", code === 2 && daemon.answers.length === 0, `exit ${code}`);
+}
+
+async function siteUnreachable(daemon, mock) {
+  setMock({ authenticated: true });
+  const stopped = new Promise((resolve) => mock.on("exit", resolve));
+  mock.kill();
+  await stopped;
+  const answer = await daemon.ask(request("sync"));
+  check("the mock stopped: site_unreachable", answer.error === "site_unreachable", JSON.stringify(answer));
+}
+
+function nothingLeaked(daemons) {
+  const output = daemons.map((daemon) => daemon.stdout() + daemon.stderr()).join("\n");
+  check("the password appears nowhere on stdout or stderr", !output.includes(SENTINEL_PASSWORD), "found the sentinel password");
+  check("no listener-leak warning", !output.includes("MaxListenersExceededWarning"), "MaxListenersExceededWarning on stderr");
+}
+
+async function aliveToTheEnd(daemon) {
+  daemon.close();
+  const code = await daemon.exited;
+  check("one daemon answered every case (an unhandled rejection would have ended it), exit 0 on stdin close", code === 0, `exit ${code}`);
+}
+
+async function runCases(daemon, recorderUrl, mock) {
+  await linesOutOfStep(daemon);
+  await noSavedSignIn(daemon);
+  await pageAnswers(daemon);
+  await signInFailures(daemon);
+  await heldBeforeTheClick(daemon);
+  await punchLeftUnanswered(daemon);
+  await punchAnswered998(daemon);
+  const closedEarly = await stdinClosedMidPunch(recorderUrl);
+  await insecureUrlRefused();
+  await siteUnreachable(daemon, mock);
+  nothingLeaked([daemon, closedEarly]);
+  await aliveToTheEnd(daemon);
+}
+
+async function main() {
+  execFileSync("node", ["scripts/build-dist.js"], { cwd: rootDir, env: { ...process.env, OUT_DIR: path.join(workDir, "dist"), KEEP_LOG: "1" }, stdio: "ignore" });
+  const port = await freePort();
+  const mock = await startMock(port);
+  const recorderUrl = `http://127.0.0.1:${port}/recorder/`;
+  const daemon = startDaemon(recorderUrl);
+  try {
+    await runMatrix(daemon);
+    await runCases(daemon, recorderUrl, mock);
+  } finally {
+    mock.kill();
+  }
+  console.log(failures.length === 0 ? "\nAll checks passed." : `\n${failures.length} failed:\n  ${failures.join("\n  ")}`);
+  process.exit(failures.length === 0 ? 0 : 1);
+}
+
+if (require.main === module) {
+  main().catch((error) => {
+    console.error("check-helper:", error.message);
+    process.exit(1);
+  });
+}
