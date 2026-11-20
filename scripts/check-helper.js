@@ -40,11 +40,13 @@ function authenticate(daemon, password = SENTINEL_PASSWORD) {
   return daemon.ask(request("authenticate", { login: LOGIN, password }));
 }
 
-/** Returns the timecard written: its times are taken once, so the answer is checked against the same minute. */
+/** timecard: a state's name, or the timecard itself. Returns the timecard written: its times are taken once, so the
+ * answer is checked against the same minute. */
 function setMock({ authenticated, validCredentials = true, timecard, yesterday, fault = null }) {
   state.write("fault", { fault });
   state.write("credentials", { valid: validCredentials });
-  const written = timecard && { ...state.timecardFor(timecard), ...(yesterday && { yesterday }) };
+  const today = typeof timecard === "string" ? state.timecardFor(timecard) : timecard;
+  const written = today && { ...today, ...(yesterday && { yesterday }) };
   if (written) state.write("timecard", written);
   if (authenticated !== undefined) state.write("authentication", { authenticated });
   return written;
@@ -174,6 +176,14 @@ async function signInFailures(daemon) {
   check("a sign-in gateway neither https nor loopback: the request refused before it leaves", insecure.error === "unknown", JSON.stringify(insecure));
 }
 
+async function failedSignInLeavesNoSession(daemon) {
+  setMock({ timecard: "working-not-clocked-in", fault: "sign-in-ok-without-name" });
+  const failed = await authenticate(daemon);
+  setMock({ authenticated: true });
+  const next = await daemon.ask(request("sync"));
+  check("a sign-in failing after the gateway's OK leaves no session: timeout, then authentication_required", failed.error === "timeout" && next.error === "authentication_required", `${JSON.stringify(failed)} then ${JSON.stringify(next)}`);
+}
+
 async function heldBeforeTheClick(daemon) {
   await signedInAgain(daemon);
   setMock({ authenticated: true, timecard: "working-not-clocked-in", fault: "timecard-link-held" });
@@ -226,6 +236,12 @@ async function shiftsPastMidnight(daemon) {
   const closed = await daemon.ask(request("clock-out"));
   check("nothing open today or since yesterday: not_clocked_in", closed.error === "not_clocked_in", JSON.stringify(closed));
   await signedInAgain(daemon);
+  setMock({ authenticated: true, timecard: { workingDay: true, startTime: null, endTime: "06:00" } });
+  const punches = mockLines("gateway punch");
+  const landed = await daemon.ask(request("clock-out"));
+  const sent = mockLines("gateway punch") - punches;
+  check("today shows a clock-out and no clock-in (a night shift's end): already_clocked_out, no punch sent", landed.error === "already_clocked_out" && sent === 0, `${JSON.stringify(landed)}, punches sent ${sent}`);
+  await signedInAgain(daemon);
   setMock({ authenticated: true, timecard: "clocked-out", yesterday: { startTime: "22:00", endTime: null } });
   const done = await daemon.ask(request("clock-out"));
   check("clocked in and out today, a shift still open since yesterday: already_clocked_out", done.error === "already_clocked_out", JSON.stringify(done));
@@ -277,6 +293,7 @@ async function runCases(daemon, recorderUrl, mock) {
   await noSavedSignIn(daemon);
   await pageAnswers(daemon);
   await signInFailures(daemon);
+  await failedSignInLeavesNoSession(daemon);
   await heldBeforeTheClick(daemon);
   await punchButtonCovered(daemon);
   await punchLeftUnanswered(daemon);

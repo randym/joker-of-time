@@ -74,9 +74,13 @@ function recordPunch(buttonId) {
   }
 }
 
-function signIn() {
+function signIn(fault) {
   if (!state.read("credentials").valid) return { result: "NG", code: "010" };
   state.write("authentication", { authenticated: true });
+  // Accepted, but with no name to show: the recorder saves the sign-in and draws nothing.
+  if (fault === "sign-in-ok-without-name") {
+    return { result: "OK", user_data: { ...USER_DATA, user: { ...USER_DATA.user, name: "" } } };
+  }
   return { result: "OK", user_data: USER_DATA };
 }
 
@@ -87,7 +91,7 @@ function answerFor(kind, fields) {
       return { answer: { result: "OK", environment: {} } };
     case "sign-in":
       if (fault === "sign-in-998") return { answer: { result: "NG", code: "998" } };
-      return { answer: signIn(), held: fault === "sign-in-held" };
+      return { answer: signIn(fault), held: fault === "sign-in-held" };
     case "load-check":
       if (fault === "load-check-998") return { answer: { result: "NG", code: "998" } };
       if (!state.read("authentication").authenticated) return { answer: { result: "NG", code: "001" } };

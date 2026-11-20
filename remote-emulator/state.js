@@ -31,6 +31,7 @@ const FAULTS = [
   "load-check-998",
   "sign-in-998",
   "sign-in-gateway-insecure",
+  "sign-in-ok-without-name",
   "sign-in-held",
   "timecard-link-ng",
   "timecard-link-held",
