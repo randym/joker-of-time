@@ -3,7 +3,7 @@
  * code (by its type, never by its message).
  */
 import { Page } from "playwright";
-import { closePage, freshSession, sessionPage } from "./browser";
+import { closePage, discardSession, freshSession, sessionPage } from "./browser";
 import { Config } from "./config";
 import { AuthenticateRequest, CommandName, ErrorCode, Request, Response, Timecard } from "./contract";
 import * as log from "./log";
@@ -69,9 +69,9 @@ const refuseIfClockedIn: Step = async (state) => {
 /** A clock-out closes today's shift or, when today has no clock-in, one open since yesterday (past midnight). */
 const refuseUnlessShiftOpen: Step = async (state) => {
   const { today, yesterday } = timecardRead(state);
+  if (today.clockedOutAt) throw new Refusal("already_clocked_out");
   const openSinceYesterday = Boolean(yesterday?.clockedInAt && !yesterday.clockedOutAt);
   if (!today.clockedInAt && !openSinceYesterday) throw new Refusal("not_clocked_in");
-  if (today.clockedOutAt) throw new Refusal("already_clocked_out");
 };
 
 function punch(kind: recorder.PunchKind): Step {
@@ -157,6 +157,8 @@ export async function run(request: Request, config: Config): Promise<Response> {
   } catch (error) {
     const code = codeFor(error, state?.clicked ?? false);
     log.error(`${request.name} ${request.id}: ${code}:`, error instanceof Error ? error.message : error);
+    // A sign-in that failed after the gateway's OK may have left the recorder's saved sign-in in the context.
+    if (request.name === "authenticate") await discardSession();
     return { id: request.id, ok: false, error: code, ...withTimecard(state) };
   } finally {
     // Nothing of this command's reaches the next one: a navigation still to come (Chromium's own error page after a

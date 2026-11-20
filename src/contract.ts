@@ -33,8 +33,11 @@
  * by a clock-out on today's row or yesterday's that wasn't there before the click. The timecard answered is always
  * today's row.
  *
- * Sign-in answers (`account_verify`), read as the recorder's own script reads them (mock-site/reference/js/
- * main.min.js:242-286, 4578-4615; its message for each code at :153-204): OK signs in. NG 112 or 113 (a two-factor
+ * Every `main.min.js:<line>` cited here, in src/ and in remote-emulator/ is the recorder's script as saved locally at
+ * mock-site/reference/js/main.min.js, git-ignored with the user's own pages: it is not in the repo.
+ *
+ * Sign-in answers (`account_verify`), read as the recorder's own script reads them (main.min.js:242-286, 4578-4615;
+ * its message for each code at :153-204): OK signs in. NG 112 or 113 (a two-factor
  * code asked; the helper can't give one): `unknown`. NG with a code the script names as refusing the account (002 to
  * 012, 101, 102, 110: unusable, locked, IP not allowed, ID or password wrong, before hiring, after leaving):
  * `invalid_credentials`. Any other NG (blank, 000, 001, 998, 999, 109, 111, or a code the script doesn't list, all

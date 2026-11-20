@@ -45,6 +45,17 @@ export async function freshSession(config: Config): Promise<Page> {
   return newPage(context);
 }
 
+/** Ends the session: the context closed with its saved sign-in, so the next command starts a new, empty one. */
+export async function discardSession(): Promise<void> {
+  const discarded = context;
+  context = null;
+  try {
+    await discarded?.close();
+  } catch (error) {
+    log.error("could not close the session:", error);
+  }
+}
+
 export async function closePage(closing: Page): Promise<void> {
   try {
     await closing.close();
