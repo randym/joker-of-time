@@ -150,12 +150,17 @@ struct LineBuffer {
     }
 
     mutating func append(_ data: Data) -> [Data] {
+        // What was pending holds no newline: every one was cut when it arrived.
+        var searchFrom = pending.endIndex
         pending.append(data)
+        var lineStart = pending.startIndex
         var lines: [Data] = []
-        while let newline = pending.firstIndex(of: UInt8(ascii: "\n")) {
-            lines.append(Data(pending[pending.startIndex..<newline]))
-            pending = Data(pending[pending.index(after: newline)...])
+        while let newline = pending[searchFrom...].firstIndex(of: UInt8(ascii: "\n")) {
+            lines.append(Data(pending[lineStart..<newline]))
+            lineStart = pending.index(after: newline)
+            searchFrom = lineStart
         }
+        pending.removeSubrange(pending.startIndex..<lineStart)
         return lines
     }
 }
