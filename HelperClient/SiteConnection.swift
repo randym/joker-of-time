@@ -46,18 +46,21 @@ final class SiteConnection {
         return try await send(request, headers: headers)
     }
 
-    /// Posts the fields form-encoded, as a browser posts a form from a page: naming the page and its origin.
-    func post(_ fields: [FormField], to url: URL, from page: URL, headers: [String: String] = [:]) async throws -> Answer {
+    /// Posts the fields form-encoded, as a browser posts a form from a page: naming the page and its origin. Not
+    /// following redirects, it takes one for an answer of a shape not known.
+    func post(
+        _ fields: [FormField], to url: URL, from page: URL, headers: [String: String] = [:], followingRedirects: Bool = true
+    ) async throws -> Answer {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.httpBody = Data(fields.map { "\(Self.encoded($0.name))=\(Self.encoded($0.value))" }.joined(separator: "&").utf8)
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.setValue(Self.origin(of: page), forHTTPHeaderField: "Origin")
         request.setValue(page.absoluteString, forHTTPHeaderField: "Referer")
-        return try await send(request, headers: headers)
+        return try await send(request, headers: headers, followingRedirects: followingRedirects)
     }
 
-    private func send(_ request: URLRequest, headers: [String: String]) async throws -> Answer {
+    private func send(_ request: URLRequest, headers: [String: String], followingRedirects: Bool = true) async throws -> Answer {
         guard let url = request.url, site.allows(url) else { throw SiteFailure.insecureURL }
         // The queue cancels a command's Task at its deadline, and nothing more may be sent for it: whether URLSession
         // refuses to start a request on a cancelled Task is not documented.
@@ -66,14 +69,14 @@ final class SiteConnection {
         for (name, value) in Self.browserHeaders.merging(headers, uniquingKeysWith: { $1 }) {
             request.setValue(value, forHTTPHeaderField: name)
         }
-        let redirects = RedirectGuard(site: site)
+        let redirects = RedirectGuard(site: site, follows: followingRedirects)
         let (body, response): (Data, URLResponse)
         do {
             (body, response) = try await session.data(for: request, delegate: redirects)
         } catch {
             throw Self.failure(for: error)
         }
-        if redirects.refusedOne { throw SiteFailure.insecureURL }
+        if redirects.refusedOne { throw followingRedirects ? SiteFailure.insecureURL : SiteFailure.unexpectedAnswer }
         guard let answer = response as? HTTPURLResponse else { throw SiteFailure.unexpectedAnswer }
         try Self.check(answer.statusCode)
         guard let text = String(data: body, encoding: Self.encoding(named: answer.textEncodingName)) else {
@@ -126,14 +129,17 @@ final class SiteConnection {
     }
 }
 
-/// Follows a redirect only to an address the site's rule allows: a 307 carries the request on, the password with it.
+/// Follows a redirect only for a request that follows any, and only to an address the site's rule allows: a 307
+/// carries the request on, the password or the punch with it.
 private final class RedirectGuard: NSObject, URLSessionTaskDelegate {
     private let site: SiteAddresses
+    private let follows: Bool
     private let lock = NSLock()
     private var refused = false
 
-    init(site: SiteAddresses) {
+    init(site: SiteAddresses, follows: Bool) {
         self.site = site
+        self.follows = follows
     }
 
     /// Whether it refused one, its request's answer then being the redirect itself.
@@ -150,7 +156,7 @@ private final class RedirectGuard: NSObject, URLSessionTaskDelegate {
         newRequest request: URLRequest,
         completionHandler: @escaping (URLRequest?) -> Void
     ) {
-        guard let target = request.url, site.allows(target) else {
+        guard follows, let target = request.url, site.allows(target) else {
             lock.lock()
             refused = true
             lock.unlock()

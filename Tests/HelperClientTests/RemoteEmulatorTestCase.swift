@@ -36,11 +36,12 @@ class RemoteEmulatorTestCase: XCTestCase {
         super.tearDown()
     }
 
-    /// The mock's site.
+    /// The mock's site: its login host is this machine's other name.
     var site: SiteAddresses {
         try! SiteAddresses(
             recorder: URL(string: "http://127.0.0.1:\(mock.port)/recorder/")!,
-            admin: URL(string: "http://127.0.0.1:\(mock.port)/admin")!
+            admin: URL(string: "http://127.0.0.1:\(mock.port)/admin")!,
+            login: URL(string: "http://localhost:\(mock.port)/admin")!
         )
     }
 

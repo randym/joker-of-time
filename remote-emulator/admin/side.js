@@ -56,13 +56,16 @@ function readFields(request) {
   });
 }
 
+// The login host's address or, under the fault, one on a host the app was not configured with: https on 127.0.0.2,
+// the system's own loopback, so nothing would leave the machine even if the app let it go.
+function loginAddress(port, foreignUnder) {
+  return state.read("fault").fault === foreignUnder ? `https://127.0.0.2:${port}/admin` : `http://localhost:${port}/admin`;
+}
+
 function serveSignInForm(response, port, warning = "") {
-  // An action neither https nor this machine's by the app's rule: 127.0.0.2 is the system's own loopback, so nothing
-  // would leave the machine even if the app let it go.
-  const host = state.read("fault").fault === "admin-form-action-insecure" ? "127.0.0.2" : "localhost";
   const given = random(16);
   signInCookies.add(given);
-  const text = page("sign-in", { action: `http://${host}:${port}/admin`, warning });
+  const text = page("sign-in", { action: loginAddress(port, "admin-form-action-foreign"), warning });
   serve(response, text, { "Set-Cookie": `login_session=${given}; Path=/; HttpOnly` });
 }
 
@@ -116,9 +119,8 @@ function openAdmin(request, response, url, port) {
     log("sign-in form");
     return serveSignInForm(response, port);
   }
-  const host = state.read("fault").fault === "admin-redirect-insecure" ? "127.0.0.2" : "localhost";
   log("sent on to the login host");
-  response.writeHead(302, { Location: `http://${host}:${port}/admin`, "Cache-Control": "no-store" });
+  response.writeHead(302, { Location: loginAddress(port, "admin-redirect-foreign"), "Cache-Control": "no-store" });
   response.end();
 }
 

@@ -23,7 +23,7 @@ enum SiteFailure: Error, Equatable, CustomStringConvertible {
     case unsupportedRecorder
     /// The timecard has no row for today.
     case noRowForToday
-    /// An address neither https nor, for the mock, on this machine.
+    /// An address not of the site configured: its origin is none of the recorder's, the admin side's or the login host's.
     case insecureURL
     /// An answer of a shape the driver doesn't know.
     case unexpectedAnswer
@@ -40,7 +40,7 @@ enum SiteFailure: Error, Equatable, CustomStringConvertible {
         case .twoStepAsked: return "the sign-in asked for a two-step code"
         case .unsupportedRecorder: return "the recorder asks of a punch what the app can't give"
         case .noRowForToday: return "the timecard has no row for today"
-        case .insecureURL: return "an address neither https nor on this machine"
+        case .insecureURL: return "an address not of the site configured"
         case .unexpectedAnswer: return "an answer of a shape not known"
         }
     }

@@ -137,6 +137,7 @@ function answerFor(kind, fields) {
       };
     case "punch":
       if (fault === "punch-998") return { answer: { result: "NG", code: "998" } };
+      if (fault === "punch-redirected") return { redirected: true };
       if (!isPunchAsSent(fields)) return { answer: { result: "NG", code: "999" } };
       recordPunch(fields.get("id"));
       return { answer: { result: "OK" }, held: fault === "punch-held" };
@@ -154,10 +155,15 @@ function answerGateway(request, response) {
   request.on("end", () => {
     const fields = new URLSearchParams(body);
     const kind = requestKind(fields);
-    const { answer, held } = answerFor(kind, fields);
-    console.log(`[remote-emulator] gateway ${kind}${held ? " (held)" : ""}`);
+    const { answer, held, redirected } = answerFor(kind, fields);
+    console.log(`[remote-emulator] gateway ${kind}${held ? " (held)" : ""}${redirected ? " (redirected)" : ""}`);
     // Held: never answered, as a gateway that hangs. The client's own bound decides, so no number here can drift.
     if (held) return;
+    // Redirected: back to the gateway, which a client following it would post the same fields to again.
+    if (redirected) {
+      response.writeHead(307, { Location: GATEWAY_PATH, ...NO_CACHE });
+      return response.end();
+    }
     response.writeHead(200, { "Content-Type": "application/json", ...NO_CACHE });
     response.end(JSON.stringify(answer));
   });

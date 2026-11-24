@@ -120,7 +120,8 @@ final class DriverTests: RemoteEmulatorTestCase {
     /// Each HTTP failure's code (requirement 16): no connection, a request past its bound, and a 404.
     func testEachHTTPFailuresCode() async throws {
         let nowhere = try SiteAddresses(
-            recorder: URL(string: "http://127.0.0.1:1/recorder/")!, admin: URL(string: "http://127.0.0.1:1/admin")!
+            recorder: URL(string: "http://127.0.0.1:1/recorder/")!, admin: URL(string: "http://127.0.0.1:1/admin")!,
+            login: URL(string: "http://localhost:1/admin")!
         )
         let unreachable = await HTTPSiteDriver(site: nowhere, bound: 5, log: { _, _ in }).answer(.authenticate, with: Self.credentials)
         XCTAssertEqual(unreachable, .failed(.siteUnreachable, nil))
@@ -135,10 +136,10 @@ final class DriverTests: RemoteEmulatorTestCase {
         }
     }
 
-    /// A redirect to, or a form posting to, an address neither https nor the mock's is refused before anything is
-    /// sent there (requirement 18): the password and the session would cross it in the clear.
-    func testAnInsecureRedirectOrFormActionIsRefusedBeforeASend() async throws {
-        for fault in ["admin-redirect-insecure", "admin-form-action-insecure"] {
+    /// A redirect to, or a form posting to, a host the site was not configured with is refused before anything is sent
+    /// there, https as it is: the password, the cookies and the session would cross to it.
+    func testARedirectOrFormActionToAHostNotConfiguredIsRefusedBeforeASend() async throws {
+        for fault in ["admin-redirect-foreign", "admin-form-action-foreign"] {
             try mockState("fault", fault)
             let (driver, _) = driver()
             _ = await driver.answer(.authenticate, with: Self.credentials)
@@ -147,6 +148,19 @@ final class DriverTests: RemoteEmulatorTestCase {
             XCTAssertEqual(answer, .failed(.unknown, nil), fault)
         }
         XCTAssertEqual(mockSaid("admin sign-in accepted") + mockSaid("admin sign-in refused"), 0)
+    }
+
+    /// A redirect answering the punch is not followed: a 307 would post the punch again, and a punch is never resent
+    /// (requirement 9). It may have landed: punch_unconfirmed.
+    func testARedirectAnsweringThePunchIsNotFollowed() async throws {
+        try mockState("timecard", "working-not-clocked-in")
+        try mockState("fault", "punch-redirected")
+        let (driver, _) = driver()
+        _ = await driver.answer(.authenticate, with: Self.credentials)
+        let answer = await driver.answer(.clockIn, with: Self.credentials)
+
+        XCTAssertEqual(answer, .failed(.punchUnconfirmed, nil))
+        XCTAssertEqual(mockSaid("gateway punch (redirected)"), 1)
     }
 
     /// A clock-in past its deadline sends no punch: the queue cancels its Task, and a cancelled one sends nothing more.

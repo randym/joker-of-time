@@ -69,9 +69,10 @@ final class RecorderGateway {
         return try Self.fields(of: punch, account: account, browserID: browserID, at: now)
     }
 
-    /// Sends a prepared punch. From its send on, only the gateway's OK says it landed.
+    /// Sends a prepared punch, following no redirect: a 307 would carry the punch on, and a punch is never sent twice.
+    /// From its send on, only the gateway's OK says it landed.
     func send(punch fields: [FormField]) async throws {
-        let answer = try await post(fields)
+        let answer = try await post(fields, followingRedirects: false)
         switch text(answer["result"]) {
         case "OK": return
         case "NG": throw SiteFailure.serverError
@@ -120,12 +121,14 @@ final class RecorderGateway {
 
     /// Posts the fields with the version and the time in milliseconds, as the script's every request carries them
     /// (main.min.js:1082-1155), and reads the JSON object it answers.
-    private func post(_ fields: [FormField]) async throws -> [String: Any] {
+    private func post(_ fields: [FormField], followingRedirects: Bool = true) async throws -> [String: Any] {
         let sent = fields + [
             FormField(name: "version", value: Self.version),
             FormField(name: "d_param", value: String(Int64(Date().timeIntervalSince1970 * 1000))),
         ]
-        let answer = try await connection.post(sent, to: site.gateway, from: site.recorder, headers: Self.headers)
+        let answer = try await connection.post(
+            sent, to: site.gateway, from: site.recorder, headers: Self.headers, followingRedirects: followingRedirects
+        )
         let parsed: Any
         do {
             parsed = try JSONSerialization.jsonObject(with: Data(answer.text.utf8))
