@@ -14,18 +14,22 @@ final class HelperProcess {
     private let onExit: (HelperProcess) -> Void
     private var outputLines = LineBuffer()
     private var errorLines = LineBuffer()
+    /// Which of the queue's helpers this is, counted from its first: unlike a pid, never used again.
+    let number: Int
     /// Set once the queue decides to end it: what it writes is no longer read as an answer.
     private(set) var isEnding = false
     /// Set once its stdin is closed: it gets no further request.
     private(set) var inputClosed = false
 
     init(
+        number: Int,
         events: DispatchQueue,
         log: @escaping (HelperLogLevel, String) -> Void,
         onLine: @escaping (HelperProcess, Data) -> Void,
         onOutputEnd: @escaping (HelperProcess) -> Void,
         onExit: @escaping (HelperProcess) -> Void
     ) {
+        self.number = number
         self.events = events
         self.log = log
         self.onLine = onLine

@@ -32,7 +32,6 @@ struct HelperTurn {
         case command
         case credentials
         case authenticate
-        case commandAgain
     }
 
     let number: Int
@@ -45,6 +44,9 @@ struct HelperTurn {
     private var stopped = false
     /// What a punch_unconfirmed answer read after the click, for the sync that follows it up.
     private var readAfterClick: Timecard?
+    /// The helper this turn's sign-in landed on, by its number. A fresh helper starts signed out (src/browser.ts), so
+    /// one that took the command in that helper's place never saw the sign-in.
+    private var signedInOn: Int?
 
     init(number: Int, command: HelperCommand, completions: [(HelperOutcome) -> Void]) {
         self.number = number
@@ -66,9 +68,10 @@ struct HelperTurn {
         return .sendCommand
     }
 
-    mutating func answered(_ answer: HelperAnswer) -> Next {
-        if stage == .authenticate { return signInAnswered(answer) }
-        return commandAnswered(answer)
+    /// The answer, and the number of the helper that gave it.
+    mutating func answered(_ answer: HelperAnswer, by helper: Int) -> Next {
+        if stage == .authenticate { return signInAnswered(answer, by: helper) }
+        return commandAnswered(answer, by: helper)
     }
 
     mutating func credentialsLoaded(_ credentials: HelperCredentials?) -> Next {
@@ -115,14 +118,15 @@ struct HelperTurn {
         return .punchUnconfirmed(punch.timecard, followUpSync: sync)
     }
 
-    private mutating func commandAnswered(_ answer: HelperAnswer) -> Next {
+    private mutating func commandAnswered(_ answer: HelperAnswer, by helper: Int) -> Next {
         switch answer {
         case .ok(let timecard):
             return .end(.success(timecard), owesSync: false)
         case .failed(.authenticationRequired, let timecard):
             if stopped { return cancelled() }
-            // Asked again after a re-login: the helper's own fault, not a sign-in to retry.
-            if stage == .commandAgain { return .end(.failed(.authenticationRequired, timecard), owesSync: false) }
+            // Asked again by the helper it just signed in on: the helper's own fault, not a sign-in to retry. Any
+            // other helper gets a sign-in of its own, so each helper is signed in at most once.
+            if helper == signedInOn { return .end(.failed(.authenticationRequired, timecard), owesSync: false) }
             stage = .credentials
             return .loadCredentials
         case .failed(.punchUnconfirmed, let timecard):
@@ -135,11 +139,12 @@ struct HelperTurn {
     }
 
     /// Refused (invalid_credentials) is LoginFailed; any other code is what kept the command from running.
-    private mutating func signInAnswered(_ answer: HelperAnswer) -> Next {
+    private mutating func signInAnswered(_ answer: HelperAnswer, by helper: Int) -> Next {
         if stopped { return cancelled() }
         switch answer {
         case .ok:
-            stage = .commandAgain
+            stage = .command
+            signedInOn = helper
             return .sendCommand
         case .failed(let code, let timecard):
             return .end(.failed(code, timecard), owesSync: false)

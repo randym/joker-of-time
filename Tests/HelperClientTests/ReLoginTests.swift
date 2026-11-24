@@ -50,8 +50,9 @@ final class ReLoginTests: FakeHelperTestCase {
         XCTAssertEqual(namesRead(), ["clock-in", "authenticate", "clock-in"])
     }
 
-    /// Asked to sign in again right after signing in: the command fails with authentication_required, and no second
-    /// authenticate is sent. Retried, a helper that keeps asking would sign in for ever.
+    /// Asked to sign in again right after signing in, by the same helper: the command fails with
+    /// authentication_required, and no second authenticate is sent. Retried, a helper that keeps asking would sign in
+    /// for ever.
     func testAuthenticationRequiredAgainAfterASignInIsNotRetried() throws {
         try startQueue(plan: [failed(.authenticationRequired), ok(), failed(.authenticationRequired)])
         let clockIn = ask(.clockIn)
@@ -59,5 +60,24 @@ final class ReLoginTests: FakeHelperTestCase {
 
         XCTAssertEqual(outcome("clock-in"), .failed(.authenticationRequired, nil))
         XCTAssertEqual(namesRead(), ["clock-in", "authenticate", "clock-in"])
+    }
+
+    /// The command sent again after a sign-in goes to a fresh helper, the signed-in one gone: that helper asks to sign
+    /// in, gets a sign-in of its own, and the command succeeds. Held to the first helper's sign-in, the ask would end
+    /// the command as a repeated one, and the user told something went wrong over a session the fresh helper never had.
+    func testACommandSentAgainToAFreshHelperSignsInThereToo() throws {
+        let clockedIn = timecard(in: "09:00", out: nil)
+        // The first fake closes its input before it answers the sign-in, so the command sent again can only reach a
+        // fresh one.
+        try startQueue(plan: [
+            failed(.authenticationRequired), "last " + ok(),
+            failed(.authenticationRequired), ok(), ok(clockedIn),
+        ])
+        let clockIn = ask(.clockIn)
+        wait(for: [clockIn], timeout: 5)
+
+        XCTAssertEqual(outcome("clock-in"), .success(clockedIn))
+        XCTAssertEqual(namesRead(), ["clock-in", "authenticate", "clock-in", "authenticate", "clock-in"])
+        XCTAssertEqual(Set(pidsRead()).count, 2)
     }
 }

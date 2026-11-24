@@ -50,6 +50,7 @@ public final class HelperQueue {
     private var syncOwed = false
     private var requestCount = 0
     private var turnCount = 0
+    private var helperCount = 0
 
     /// - Parameters:
     ///   - launch: where node and the helper are; nil until the caller has found node (then `setLaunch`).
@@ -222,7 +223,9 @@ public final class HelperQueue {
             log(.error, "no node to start the helper with")
             return nil
         }
+        helperCount += 1
         let started = HelperProcess(
+            number: helperCount,
             events: queue,
             log: log,
             onLine: { [weak self] source, line in self?.received(line, from: source) },
@@ -262,7 +265,7 @@ public final class HelperQueue {
         // Any answer to a sync pays a sync owed: the helper reads the timecard itself before any click.
         if request.name == .sync { syncOwed = false }
         guard var current = turn else { return }
-        let next = current.answered(response.answer)
+        let next = current.answered(response.answer, by: source.number)
         turn = current
         var calls: [() -> Void] = []
         if let timecard = response.answer.timecard { calls.append(reported(.timecard(timecard))) }
