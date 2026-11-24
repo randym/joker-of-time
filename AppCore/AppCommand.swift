@@ -104,12 +104,23 @@ extension AppCommand {
 }
 
 extension HelperOutcome {
-    /// The outcome as the app answers it, `state` being what its latest read placed as: a success whose read couldn't be
-    /// placed is the contract's unreadable_timecard. Its state isn't applied, and answered as a success it would tell
-    /// nobody.
+    /// The outcome as the app answers it, `state` being what its latest read placed as. A read that couldn't be placed
+    /// is answered as none: a success that carried it is the contract's unreadable_timecard, since its state isn't
+    /// applied and a success would tell nobody; an unconfirmed punch's follow-up sync is answered the same way, so the
+    /// punch's notice carries no timecard.
     func answered(with state: SessionState?) -> HelperOutcome {
-        guard case .success(.some) = self, state == nil else { return self }
-        return .failed(.unreadableTimecard, nil)
+        guard state == nil else { return self }
+        switch self {
+        case .success(.some):
+            return .failed(.unreadableTimecard, nil)
+        case .punchUnconfirmed(let own, let followUpSync):
+            return .punchUnconfirmed(own, followUpSync: followUpSync.answered(with: nil))
+        case .success(.none), .failed, .credentialsRequired, .stateUnknown, .cancelled:
+            return self
+        // Goes with the helper process, once the app speaks to the site itself.
+        case .nodeNotFound:
+            return self
+        }
     }
 
     /// Unreachable only when the outcome's notice is CannotReachSite, even when it carries a read from before the step
