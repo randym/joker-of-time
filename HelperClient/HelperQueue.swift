@@ -94,8 +94,10 @@ public final class HelperQueue {
 
     private func enqueue(_ command: HelperCommand, _ completion: @escaping (HelperOutcome) -> Void) {
         dispatchPrecondition(condition: .onQueue(queue))
-        if command == .sync, let joined = waiting.firstIndex(where: { $0.command == .sync }) {
-            waiting[joined].completions.append(completion)
+        // Only the last waiting turn is joined: behind any other command, a joining caller would hear a timecard read
+        // before a command it queued behind.
+        if command == .sync, waiting.last?.command == .sync {
+            waiting[waiting.count - 1].completions.append(completion)
         } else {
             turnCount += 1
             waiting.append(HelperTurn(number: turnCount, command: command, completions: [completion]))
