@@ -130,12 +130,9 @@ class FakeHelperTestCase: XCTestCase {
         wait(for: [nothing], timeout: seconds)
     }
 
-    /// Today's row with these times.
-    func timecard(in clockedIn: String?, out clockedOut: String?) -> Timecard {
-        Timecard(
-            date: "2026-11-24", isWorkingDay: true, clockedInAt: clockedIn, clockedOutAt: clockedOut,
-            syncedAt: "2026-11-24T09:00:00.000Z"
-        )
+    /// Today's row with these times, read when syncedAt says.
+    func timecard(in clockedIn: String?, out clockedOut: String?, syncedAt: String = "2026-11-24T09:00:00.000Z") -> Timecard {
+        Timecard(date: "2026-11-24", isWorkingDay: true, clockedInAt: clockedIn, clockedOutAt: clockedOut, syncedAt: syncedAt)
     }
 
     /// A step answering ok, with the timecard read if there is one.

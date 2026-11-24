@@ -23,6 +23,8 @@ struct HelperTurn {
     struct FollowedPunch {
         let command: HelperCommand
         let completions: [(HelperOutcome) -> Void]
+        /// What its punch_unconfirmed answer read after the click.
+        let timecard: Timecard?
     }
 
     private enum Stage {
@@ -41,6 +43,8 @@ struct HelperTurn {
     var precededBySync = false
     private var stage = Stage.waiting
     private var stopped = false
+    /// What a punch_unconfirmed answer read after the click, for the sync that follows it up.
+    private var readAfterClick: Timecard?
 
     init(number: Int, command: HelperCommand, completions: [(HelperOutcome) -> Void]) {
         self.number = number
@@ -54,7 +58,7 @@ struct HelperTurn {
         self.number = number
         command = .sync
         completions = []
-        followingUp = FollowedPunch(command: punch.command, completions: punch.completions)
+        followingUp = FollowedPunch(command: punch.command, completions: punch.completions, timecard: punch.readAfterClick)
     }
 
     mutating func start() -> Next {
@@ -97,7 +101,7 @@ struct HelperTurn {
             calls.append { completion(outcome) }
         }
         if let punch = followingUp {
-            let punchOutcome = HelperTurn.outcome(of: punch.command, after: outcome)
+            let punchOutcome = HelperTurn.outcome(of: punch, after: outcome)
             for completion in punch.completions {
                 calls.append { completion(punchOutcome) }
             }
@@ -106,9 +110,9 @@ struct HelperTurn {
     }
 
     /// A punch answered punch_unconfirmed, judged by the sync after it: landed when that sync's timecard shows it.
-    static func outcome(of punch: HelperCommand, after sync: HelperOutcome) -> HelperOutcome {
-        if case .success(let timecard?) = sync, timecard.shows(punch) { return .success(timecard) }
-        return .punchUnconfirmed(followUpSync: sync)
+    static func outcome(of punch: FollowedPunch, after sync: HelperOutcome) -> HelperOutcome {
+        if case .success(let timecard?) = sync, timecard.shows(punch.command) { return .success(timecard) }
+        return .punchUnconfirmed(punch.timecard, followUpSync: sync)
     }
 
     private mutating func commandAnswered(_ answer: HelperAnswer) -> Next {
@@ -121,8 +125,9 @@ struct HelperTurn {
             if stage == .commandAgain { return .end(.failed(.authenticationRequired, timecard), owesSync: false) }
             stage = .credentials
             return .loadCredentials
-        case .failed(.punchUnconfirmed, _):
-            if stopped { return .end(.punchUnconfirmed(followUpSync: .cancelled), owesSync: true) }
+        case .failed(.punchUnconfirmed, let timecard):
+            if stopped { return .end(.punchUnconfirmed(timecard, followUpSync: .cancelled), owesSync: true) }
+            readAfterClick = timecard
             return .followUpSync
         case .failed(let code, let timecard):
             return .end(.failed(code, timecard), owesSync: false)

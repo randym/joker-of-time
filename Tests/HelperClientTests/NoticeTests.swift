@@ -36,7 +36,7 @@ final class NoticeTests: XCTestCase {
     }
 
     func testAnUnconfirmedPunchHasItsOwnNotice() {
-        let unconfirmed = HelperOutcome.punchUnconfirmed(followUpSync: .failed(.siteUnreachable, nil))
+        let unconfirmed = HelperOutcome.punchUnconfirmed(nil, followUpSync: .failed(.siteUnreachable, nil))
         XCTAssertEqual(unconfirmed.notice, .punchUnconfirmed)
     }
 

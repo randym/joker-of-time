@@ -31,15 +31,17 @@ final class PunchTests: FakeHelperTestCase {
         XCTAssertEqual(outcome("clock-out"), .success(clockedOut))
     }
 
-    /// The sync doesn't show the punch: it is unconfirmed, carrying the sync's success and what it read. The user must
-    /// hear it may or may not have landed: told it failed, they would punch again.
+    /// The sync doesn't show the punch: it is unconfirmed, carrying what the punch's own answer read after the click and
+    /// the sync's success with what it read. The user must hear it may or may not have landed: told it failed, they
+    /// would punch again.
     func testASyncNotShowingThePunchLeavesItUnconfirmed() throws {
-        let notClockedIn = timecard(in: nil, out: nil)
-        try startQueue(plan: [failed(.punchUnconfirmed), ok(notClockedIn)])
+        let afterClick = timecard(in: nil, out: nil, syncedAt: "2026-11-24T09:00:00.000Z")
+        let synced = timecard(in: nil, out: nil, syncedAt: "2026-11-24T09:00:05.000Z")
+        try startQueue(plan: [failed(.punchUnconfirmed, afterClick), ok(synced)])
         let clockIn = ask(.clockIn)
         wait(for: [clockIn], timeout: 5)
 
-        XCTAssertEqual(outcome("clock-in"), .punchUnconfirmed(followUpSync: .success(notClockedIn)))
+        XCTAssertEqual(outcome("clock-in"), .punchUnconfirmed(afterClick, followUpSync: .success(synced)))
     }
 
     /// The sync fails: the punch is unconfirmed, carrying the sync's own failure, so the app can say why it couldn't
@@ -49,6 +51,6 @@ final class PunchTests: FakeHelperTestCase {
         let clockIn = ask(.clockIn)
         wait(for: [clockIn], timeout: 5)
 
-        XCTAssertEqual(outcome("clock-in"), .punchUnconfirmed(followUpSync: .failed(.siteUnreachable, nil)))
+        XCTAssertEqual(outcome("clock-in"), .punchUnconfirmed(nil, followUpSync: .failed(.siteUnreachable, nil)))
     }
 }

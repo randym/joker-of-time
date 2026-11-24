@@ -55,8 +55,9 @@ final class StopTests: FakeHelperTestCase {
     /// turn sends no sync, and a sync goes before the next command. The punch may have landed, so a sync is owed, but
     /// not on a helper the stop is closing.
     func testAStopCatchingAnUnconfirmedPunchOwesASyncBeforeTheNextCommand() throws {
+        let afterClick = timecard(in: nil, out: nil)
         try startQueue(plan: [
-            "delay 0.5 " + failed(.punchUnconfirmed),
+            "delay 0.5 " + failed(.punchUnconfirmed, afterClick),
             ok(timecard(in: "09:00", out: nil)),
             ok(timecard(in: "09:00", out: "18:00")),
         ])
@@ -64,7 +65,7 @@ final class StopTests: FakeHelperTestCase {
         queue.stop()
         wait(for: [clockIn], timeout: 5)
         letRun(for: 0.5)
-        XCTAssertEqual(outcome("clock-in"), .punchUnconfirmed(followUpSync: .cancelled))
+        XCTAssertEqual(outcome("clock-in"), .punchUnconfirmed(afterClick, followUpSync: .cancelled))
         XCTAssertEqual(namesRead(), ["clock-in"])
 
         let clockOut = ask(.clockOut)

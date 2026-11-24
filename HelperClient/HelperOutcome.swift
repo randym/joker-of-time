@@ -7,9 +7,10 @@ public enum HelperOutcome: Equatable {
     /// The helper's own error code, with the timecard it read. `authenticationRequired` reaches a caller only when the
     /// helper asked again after a re-login: the first ask is answered by the re-login.
     case failed(HelperErrorCode, Timecard?)
-    /// Clicked, and the sync after it didn't show the punch: it may or may not have landed. Carries that sync's own
-    /// outcome: what it read, or why it failed.
-    indirect case punchUnconfirmed(followUpSync: HelperOutcome)
+    /// Clicked, and the sync after it didn't show the punch: it may or may not have landed. Carries the timecard the
+    /// punch's own answer read after the click, when it read one, and that sync's own outcome: what it read, or why it
+    /// failed.
+    indirect case punchUnconfirmed(Timecard?, followUpSync: HelperOutcome)
     /// A re-login was needed and no credentials are stored.
     case credentialsRequired
     /// node could not be started: none set, missing, or not executable.
