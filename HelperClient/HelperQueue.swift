@@ -218,7 +218,8 @@ public final class HelperQueue {
             deliver(endHelper(source))
             return
         }
-        guard let response = HelperResponse.decode(line), response.id == request.id else {
+        guard let response = HelperResponse.decode(line), response.id == request.id,
+              request.name.allows(response.answer) else {
             log(.error, "not an answer to \(request.id), so the helper is ended: \(text(line))")
             deliver(endHelper(source))
             return

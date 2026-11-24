@@ -65,9 +65,9 @@ extension HelperOutcome {
         case .nodeNotFound:
             return .nodeNotFound
         case .failed(.unreadableTimecard, _), .failed(.invalidRequest, _), .failed(.unknown, _),
-             .failed(.authenticationRequired, _), .stateUnknown:
+             .failed(.authenticationRequired, _), .failed(.punchUnconfirmed, _), .stateUnknown:
             return .somethingWentWrong
-        case .punchUnconfirmed, .failed(.punchUnconfirmed, _):
+        case .punchUnconfirmed:
             return .punchUnconfirmed
         }
     }

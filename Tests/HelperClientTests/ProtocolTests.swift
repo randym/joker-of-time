@@ -33,4 +33,17 @@ final class ProtocolTests: FakeHelperTestCase {
         XCTAssertEqual(namesRead(), ["sync", "sync", "sync"])
         XCTAssertEqual(Set(pidsRead()).count, 3)
     }
+
+    /// punch_unconfirmed answered to a sync is a protocol fault: the contract gives it only after a click, to clock-in
+    /// and clock-out. Taken as the sync's answer, it tells the user a punch may not have landed when none was sent.
+    func testPunchUnconfirmedAnsweredToASyncIsAProtocolFault() throws {
+        try startQueue(plan: [failed(.punchUnconfirmed), ok()])
+        let sync = ask(.sync)
+        wait(for: [sync], timeout: 5)
+        let next = ask(.sync, as: "the next sync")
+        wait(for: [next], timeout: 5)
+
+        XCTAssertEqual(outcome("sync"), .stateUnknown)
+        XCTAssertEqual(Set(pidsRead()).count, 2)
+    }
 }

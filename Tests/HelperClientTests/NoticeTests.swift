@@ -26,7 +26,10 @@ final class NoticeTests: XCTestCase {
     }
 
     func testEverythingUnexplainedIsSomethingWentWrong() {
-        for code in [HelperErrorCode.unreadableTimecard, .invalidRequest, .unknown, .authenticationRequired] {
+        let unexplained: [HelperErrorCode] = [
+            .unreadableTimecard, .invalidRequest, .unknown, .authenticationRequired, .punchUnconfirmed,
+        ]
+        for code in unexplained {
             XCTAssertEqual(HelperOutcome.failed(code, nil).notice, .somethingWentWrong, "\(code)")
         }
         XCTAssertEqual(HelperOutcome.stateUnknown.notice, .somethingWentWrong)

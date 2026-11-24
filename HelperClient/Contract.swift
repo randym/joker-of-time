@@ -77,6 +77,13 @@ enum HelperRequestName: String {
         case .clockOut: self = .clockOut
         }
     }
+
+    /// Whether the contract gives this request that answer. punch_unconfirmed comes only after a click, so only to
+    /// clock-in and clock-out (src/contract.ts, Punches).
+    func allows(_ answer: HelperAnswer) -> Bool {
+        guard case .failed(.punchUnconfirmed, _) = answer else { return true }
+        return self == .clockIn || self == .clockOut
+    }
 }
 
 /// One request line. Only authenticate's carries credentials, and no request line is ever logged.

@@ -121,7 +121,7 @@ struct HelperTurn {
             if stage == .commandAgain { return .end(.failed(.authenticationRequired, timecard), owesSync: false) }
             stage = .credentials
             return .loadCredentials
-        case .failed(.punchUnconfirmed, _) where command != .sync:
+        case .failed(.punchUnconfirmed, _):
             if stopped { return .end(.punchUnconfirmed(followUpSync: .cancelled), owesSync: true) }
             return .followUpSync
         case .failed(let code, let timecard):
