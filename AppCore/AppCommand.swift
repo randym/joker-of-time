@@ -1,0 +1,119 @@
+import Foundation
+import HelperClient
+
+/// What brought a sync about. The background ones (startup, wake, the network's return, Settings closing) are retried
+/// on a transient answer and may offer Start Work; the user's own Sync and the sync before a stop-work prompt are not.
+public enum SyncSource: Equatable, CaseIterable {
+    case startup
+    case wake
+    case network
+    case settingsClose
+    case manual
+    case stopWork
+
+    var isBackground: Bool {
+        switch self {
+        case .startup, .wake, .network, .settingsClose: return true
+        case .manual, .stopWork: return false
+        }
+    }
+}
+
+/// A command the app runs: a sync and why, or a punch.
+public enum AppCommand: Equatable {
+    case sync(SyncSource)
+    case clockIn
+    case clockOut
+
+    public var helperCommand: HelperCommand {
+        switch self {
+        case .sync: return .sync
+        case .clockIn: return .clockIn
+        case .clockOut: return .clockOut
+        }
+    }
+}
+
+/// Everything that follows a command's end, for the app to carry out without deciding any of it.
+public struct CommandResponse: Equatable {
+    /// The site's reachability to record, or nil to leave it as it is.
+    public let siteReachable: Bool?
+    /// How long to wait before running the same command again, or nil for no retry.
+    public let retryDelay: TimeInterval?
+    /// The prompt to show, or nil.
+    public let notice: Notice?
+    /// Whether to offer Start Work, if the state just applied calls for it.
+    public let considersStartWork: Bool
+}
+
+extension AppCommand {
+    /// 1.1.0's backoff: five retries, the last 5 s after the one before.
+    static let retryDelays: [TimeInterval] = [1, 1, 2, 3, 5]
+    private static let transientCodes: Set<HelperErrorCode> = [.siteUnreachable, .serverError, .timeout]
+
+    /// What follows the queue's outcome, after `retriesSoFar` retries of this command.
+    public func response(after outcome: HelperOutcome, retriesSoFar: Int) -> CommandResponse {
+        let retryDelay = retryDelay(after: outcome, retriesSoFar: retriesSoFar)
+        return CommandResponse(
+            siteReachable: outcome.siteReachability,
+            retryDelay: retryDelay,
+            // An answer about to be retried tells nobody: a wake with the site down would otherwise put up
+            // CannotReachSite at every attempt. 1.1.0 showed one prompt, after the last.
+            notice: retryDelay == nil ? Notice(after: outcome) : nil,
+            considersStartWork: considersStartWork(after: outcome)
+        )
+    }
+
+    /// What follows a check that stopped the command before it reached the queue: its notice alone.
+    public func response(after failure: CheckFailure) -> CommandResponse {
+        CommandResponse(siteReachable: nil, retryDelay: nil, notice: notice(after: failure), considersStartWork: false)
+    }
+
+    private func retryDelay(after outcome: HelperOutcome, retriesSoFar: Int) -> TimeInterval? {
+        guard case .sync(let source) = self, source.isBackground,
+              case .failed(let code, _) = outcome, Self.transientCodes.contains(code),
+              Self.retryDelays.indices.contains(retriesSoFar) else { return nil }
+        return Self.retryDelays[retriesSoFar]
+    }
+
+    /// 1.1.0 offered Start Work after each background sync that read the timecard, never after the user's own Sync.
+    private func considersStartWork(after outcome: HelperOutcome) -> Bool {
+        guard case .sync(let source) = self, source.isBackground, case .success = outcome else { return false }
+        return true
+    }
+
+    /// 1.1.0's prompts for a failed check, none after a wake or the network's return: nobody asked for those syncs, and
+    /// only the user can fix what these checks find.
+    private func notice(after failure: CheckFailure) -> Notice? {
+        let nobodyAsked = self == .sync(.wake) || self == .sync(.network)
+        switch failure {
+        case .offline: return nobodyAsked ? nil : .networkOffline
+        case .credentialsRequired: return nobodyAsked ? nil : .credentialsRequired
+        case .keychainFailed: return nobodyAsked ? nil : .loginFailed
+        }
+    }
+}
+
+extension HelperOutcome {
+    /// Unreachable only when the outcome's notice is CannotReachSite, even when it carries a read from before the step
+    /// that failed; reachable when it carries a read, since the site answered it; otherwise unknown.
+    var siteReachability: Bool? {
+        if notice == .cannotReachSite { return false }
+        return read == nil ? nil : true
+    }
+
+    /// The timecard the outcome carries: for an unconfirmed punch, its follow-up sync's, else the punch's own.
+    var read: Timecard? {
+        switch self {
+        case .success(let timecard), .failed(_, let timecard):
+            return timecard
+        case .punchUnconfirmed(let timecard, let followUpSync):
+            return followUpSync.read ?? timecard
+        case .credentialsRequired, .stateUnknown, .cancelled:
+            return nil
+        // Goes with the helper process, once the app speaks to the site itself.
+        case .nodeNotFound:
+            return nil
+        }
+    }
+}

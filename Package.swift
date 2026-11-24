@@ -15,7 +15,7 @@ let package = Package(
     targets: [
         .executableTarget(
             name: "JokerOfTime",
-            dependencies: ["HelperClient"],
+            dependencies: ["HelperClient", "AppCore"],
             path: "Sources",
             swiftSettings: [
                 .unsafeFlags(["-parse-as-library"])
@@ -25,10 +25,19 @@ let package = Package(
             name: "HelperClient",
             path: "HelperClient"
         ),
+        .target(
+            name: "AppCore",
+            dependencies: ["HelperClient"],
+            path: "AppCore"
+        ),
         .testTarget(
             name: "HelperClientTests",
             dependencies: ["HelperClient"],
             exclude: ["fake-helper.sh"]
+        ),
+        .testTarget(
+            name: "AppCoreTests",
+            dependencies: ["AppCore", "HelperClient"]
         )
     ]
 )
