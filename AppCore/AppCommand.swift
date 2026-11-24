@@ -60,7 +60,8 @@ extension AppCommand {
         let answered = outcome.answered(with: state)
         let retryDelay = retryDelay(after: answered, retriesSoFar: retriesSoFar)
         return CommandResponse(
-            siteReachable: answered.siteReachability,
+            // From the outcome as the site gave it: a read the app can't place still came from a site that answered.
+            siteReachable: outcome.siteReachability,
             retryDelay: retryDelay,
             // An answer about to be retried tells nobody: a wake with the site down would otherwise put up
             // CannotReachSite at every attempt. 1.1.0 showed one prompt, after the last.
