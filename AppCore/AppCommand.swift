@@ -122,16 +122,18 @@ extension AppCommand {
 extension HelperOutcome {
     /// The outcome as the app answers it, `state` being what its latest read placed as. A read that couldn't be placed
     /// is answered as none: a success that carried it is the contract's unreadable_timecard, since its state isn't
-    /// applied and a success would tell nobody; an unconfirmed punch's follow-up sync is answered the same way, so the
-    /// punch's notice carries no timecard.
+    /// applied and a success would tell nobody; a failure keeps its code without it; an unconfirmed punch's follow-up
+    /// sync is answered the same way, so the punch's notice carries no timecard.
     func answered(with state: SessionState?) -> HelperOutcome {
         guard state == nil else { return self }
         switch self {
         case .success(.some):
             return .failed(.unreadableTimecard, nil)
+        case .failed(let code, .some):
+            return .failed(code, nil)
         case .punchUnconfirmed(let own, let followUpSync):
             return .punchUnconfirmed(own, followUpSync: followUpSync.answered(with: nil))
-        case .success(.none), .failed, .credentialsRequired, .credentialsRefused, .stateUnknown, .cancelled:
+        case .success(.none), .failed(_, .none), .credentialsRequired, .credentialsRefused, .stateUnknown, .cancelled:
             return self
         }
     }

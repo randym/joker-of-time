@@ -31,4 +31,11 @@ final class UnplaceableReadTests: XCTestCase {
             )
         )
     }
+
+    func testAnUnconfirmedPunchsFailedFollowUpWhoseReadCantBePlacedIsNoTimecardInItsNotice() {
+        let response = AppCommand.clockIn.response(
+            after: .punchUnconfirmed(nil, followUpSync: .failed(.unknown, unplaceable)), retriesSoFar: 0, calendar: calendar
+        )
+        XCTAssertEqual(response.notice, .punchUnconfirmed(nil))
+    }
 }
