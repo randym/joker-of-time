@@ -6,16 +6,21 @@ import XCTest
 /// day off, it asks for a punch nobody owes.
 final class StartWorkTests: XCTestCase {
     func testStartWorkIsConsideredAfterABackgroundSyncAndOfferedOnlyWhenNotClockedInOnAWorkingDay() {
+        let calendar = Timecards.tokyo
         let read = Timecards.timecard()
         for source in [SyncSource.startup, .wake, .network, .settingsClose] {
-            XCTAssertTrue(AppCommand.sync(source).response(after: .success(read), retriesSoFar: 0).considersStartWork)
+            let response = AppCommand.sync(source).response(after: .success(read), retriesSoFar: 0, calendar: calendar)
+            XCTAssertTrue(response.considersStartWork)
         }
         for command in [AppCommand.sync(.manual), .sync(.stopWork), .clockIn, .clockOut] {
-            XCTAssertFalse(command.response(after: .success(read), retriesSoFar: 0).considersStartWork, "\(command)")
+            let response = command.response(after: .success(read), retriesSoFar: 0, calendar: calendar)
+            XCTAssertFalse(response.considersStartWork, "\(command)")
         }
-        XCTAssertFalse(AppCommand.sync(.wake).response(after: .failed(.timeout, nil), retriesSoFar: 5).considersStartWork)
+        XCTAssertFalse(
+            AppCommand.sync(.wake).response(after: .failed(.timeout, nil), retriesSoFar: 5, calendar: calendar)
+                .considersStartWork
+        )
 
-        let calendar = Timecards.tokyo
         XCTAssertEqual(SessionState(read, calendar: calendar)?.offersStartWork, true)
         XCTAssertEqual(SessionState(Timecards.timecard(in: "09:00"), calendar: calendar)?.offersStartWork, false)
         XCTAssertEqual(

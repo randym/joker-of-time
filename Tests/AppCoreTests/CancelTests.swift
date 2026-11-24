@@ -7,7 +7,8 @@ final class CancelTests: XCTestCase {
     func testACancelledCommandGetsNothingAtAll() {
         let nothing = CommandResponse(siteReachable: nil, retryDelay: nil, notice: nil, considersStartWork: false)
         for command in SyncSource.allCases.map(AppCommand.sync) + [.clockIn, .clockOut] {
-            XCTAssertEqual(command.response(after: .cancelled, retriesSoFar: 0), nothing, "\(command)")
+            let response = command.response(after: .cancelled, retriesSoFar: 0, calendar: Timecards.tokyo)
+            XCTAssertEqual(response, nothing, "\(command)")
         }
     }
 }

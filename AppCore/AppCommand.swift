@@ -51,8 +51,9 @@ extension AppCommand {
     static let retryDelays: [TimeInterval] = [1, 1, 2, 3, 5]
     private static let transientCodes: Set<HelperErrorCode> = [.siteUnreachable, .serverError, .timeout]
 
-    /// What follows the queue's outcome, after `retriesSoFar` retries of this command.
-    public func response(after outcome: HelperOutcome, retriesSoFar: Int) -> CommandResponse {
+    /// What follows the queue's outcome, after `retriesSoFar` retries of this command, its read placed on `calendar`.
+    public func response(after outcome: HelperOutcome, retriesSoFar: Int, calendar: Calendar) -> CommandResponse {
+        let outcome = outcome.placed(on: calendar)
         let retryDelay = retryDelay(after: outcome, retriesSoFar: retriesSoFar)
         return CommandResponse(
             siteReachable: outcome.siteReachability,
@@ -95,6 +96,13 @@ extension AppCommand {
 }
 
 extension HelperOutcome {
+    /// The outcome as the app answers it: a success whose timecard can't be placed is the contract's
+    /// unreadable_timecard. Its state isn't applied, and answered as a success it would tell nobody.
+    func placed(on calendar: Calendar) -> HelperOutcome {
+        guard case .success(let read?) = self, SessionState(read, calendar: calendar) == nil else { return self }
+        return .failed(.unreadableTimecard, nil)
+    }
+
     /// Unreachable only when the outcome's notice is CannotReachSite, even when it carries a read from before the step
     /// that failed; reachable when it carries a read, since the site answered it; otherwise unknown. An unconfirmed
     /// punch's is its follow-up sync's: that sync is the latest step, and the punch's own read comes from before it.

@@ -6,27 +6,32 @@ import XCTest
 /// notice at every attempt puts up CannotReachSite six times in twelve seconds after a wake; a punch retried could
 /// punch twice.
 final class RetryTests: XCTestCase {
+    private let calendar = Timecards.tokyo
+
     func testBackgroundSyncsRetryTransientAnswersOnTheScheduleAndNothingElseRetries() {
         for source in [SyncSource.startup, .wake, .network, .settingsClose] {
             for code in [HelperErrorCode.siteUnreachable, .serverError, .timeout] {
                 let sync = AppCommand.sync(source)
-                let retried = (0..<5).map { sync.response(after: .failed(code, nil), retriesSoFar: $0) }
+                let retried = (0..<5).map {
+                    sync.response(after: .failed(code, nil), retriesSoFar: $0, calendar: calendar)
+                }
                 XCTAssertEqual(retried.map(\.retryDelay), [1, 1, 2, 3, 5], "\(source) \(code)")
                 XCTAssertEqual(retried.map(\.notice), [nil, nil, nil, nil, nil], "\(source) \(code)")
-                let last = sync.response(after: .failed(code, nil), retriesSoFar: 5)
+                let last = sync.response(after: .failed(code, nil), retriesSoFar: 5, calendar: calendar)
                 XCTAssertNil(last.retryDelay, "\(source) \(code)")
                 XCTAssertEqual(last.notice, .cannotReachSite, "\(source) \(code)")
             }
         }
         for command in [AppCommand.sync(.manual), .sync(.stopWork), .clockIn, .clockOut] {
-            let response = command.response(after: .failed(.timeout, nil), retriesSoFar: 0)
+            let response = command.response(after: .failed(.timeout, nil), retriesSoFar: 0, calendar: calendar)
             XCTAssertNil(response.retryDelay, "\(command)")
             XCTAssertEqual(response.notice, .cannotReachSite, "\(command)")
         }
         let unconfirmed = HelperOutcome.punchUnconfirmed(nil, followUpSync: .failed(.timeout, nil))
-        XCTAssertNil(AppCommand.clockIn.response(after: unconfirmed, retriesSoFar: 0).retryDelay)
+        XCTAssertNil(AppCommand.clockIn.response(after: unconfirmed, retriesSoFar: 0, calendar: calendar).retryDelay)
         for outcome in [HelperOutcome.failed(.notFound, nil), .failed(.unreadableTimecard, nil), .stateUnknown] {
-            XCTAssertNil(AppCommand.sync(.wake).response(after: outcome, retriesSoFar: 0).retryDelay, "\(outcome)")
+            let response = AppCommand.sync(.wake).response(after: outcome, retriesSoFar: 0, calendar: calendar)
+            XCTAssertNil(response.retryDelay, "\(outcome)")
         }
     }
 }
