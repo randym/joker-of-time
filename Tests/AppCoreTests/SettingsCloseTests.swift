@@ -121,9 +121,11 @@ final class SettingsCloseTests: XCTestCase {
         )
     }
 
-    /// A save the storage refuses is no change: the queue keeps its session, Settings shows the storage's message, and
-    /// no sync is asked.
-    func testARefusedSaveIsNoChange() {
+    /// A save the storage refuses is its failure, and the item stored before it stays, its password and browser id with
+    /// it: the save changes the item in place, where a delete then a refused add would leave nothing. What the queue
+    /// signed in with is still stored, so it keeps its session; Settings shows the storage's message, and no sync is
+    /// asked.
+    func testARefusedSaveIsAFailureAndKeepsTheOldItem() {
         let storage = InMemoryCredentialStorage(item: stored)
         storage.refuseWrites()
         let change = CredentialRules(storage: storage).applySettingsClose(
@@ -134,5 +136,6 @@ final class SettingsCloseTests: XCTestCase {
             change,
             SettingsChange(read: .failed(message: InMemoryCredentialStorage.writeRefused.message), changed: false, canSync: false)
         )
+        XCTAssertEqual(storage.item, stored)
     }
 }

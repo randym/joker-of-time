@@ -37,7 +37,11 @@ public struct SettingsChange: Equatable {
 /// or leaves alone. The storage does what they say; the caller keeps its calls one at a time.
 public struct CredentialRules: Sendable {
     private enum Change {
-        case save(login: String, password: String)
+        /// Nothing is stored: a new item, with a new browser id.
+        case add(login: String, password: String)
+        /// An item is stored, read or not: changed in place, keeping its browser id. A delete then an add would lose
+        /// the item, its browser id with it, to a refused add.
+        case update(login: String, password: String)
         case clear
     }
 
@@ -60,34 +64,35 @@ public struct CredentialRules: Sendable {
 
     /// Saves or clears what Settings holds as it closes, or leaves the store alone. `loginFromRead` says a read that
     /// succeeded filled the login field. The browser id is this Mac's, kept across saves: the recorder knows the Mac by
-    /// it.
+    /// it. A save or a clear the storage refuses is its failure, the item as it was: nothing the queue signed in with
+    /// changed, so it keeps its session, as a reset would let it sign in again with a password the site refused.
     public func applySettingsClose(login: String, typedPassword: String, loginFromRead: Bool) -> SettingsChange {
         let login = login.trimmingCharacters(in: .whitespaces)
         let before = read()
         guard let change = Self.change(
             from: before, login: login, typedPassword: typedPassword, loginFromRead: loginFromRead
         ) else {
-            let canSync = before.credentials.map(Self.canSignIn) ?? false
+            let canSync = before.credentials.map { Self.canSignIn(login: $0.login, password: $0.password) } ?? false
             return SettingsChange(read: before.keychainRead, changed: false, canSync: canSync)
         }
         do throws(CredentialStorageFailure) {
-            return try apply(change, over: before)
+            return try apply(change)
         } catch {
             return SettingsChange(read: .failed(message: error.message), changed: false, canSync: false)
         }
     }
 
-    /// Makes the save or the clear; one the storage refuses throws its failure, which the close reports.
-    private func apply(_ change: Change, over before: CredentialsRead) throws(CredentialStorageFailure) -> SettingsChange {
+    private func apply(_ change: Change) throws(CredentialStorageFailure) -> SettingsChange {
         switch change {
+        case .add(let login, let password):
+            try storage.add(HelperCredentials(login: login, password: password, browserID: UUID().uuidString))
+            return Self.saved(login: login, password: password)
+        case .update(let login, let password):
+            try storage.update(login: login, password: password)
+            return Self.saved(login: login, password: password)
         case .clear:
             try storage.remove()
             return SettingsChange(read: .noneStored, changed: true, canSync: false)
-        case .save(let login, let password):
-            let browserID = before.credentials?.browserID ?? UUID().uuidString
-            let saved = HelperCredentials(login: login, password: password, browserID: browserID)
-            try storage.write(saved)
-            return SettingsChange(read: .stored(login: login), changed: true, canSync: Self.canSignIn(saved))
         }
     }
 
@@ -115,23 +120,27 @@ public struct CredentialRules: Sendable {
             return change(from: stored, login: login, typedPassword: typedPassword)
         case .noneStored:
             guard !login.isEmpty || !typedPassword.isEmpty else { return nil }
-            return change(from: nil, login: login, typedPassword: typedPassword)
+            return .add(login: login, password: typedPassword)
         case .failed:
             guard !typedPassword.isEmpty else { return nil }
-            return change(from: nil, login: login, typedPassword: typedPassword)
+            return .update(login: login, password: typedPassword)
         }
     }
 
     /// 1.1.0's rule for closing Settings: a changed login or a typed password saves, keeping the stored password when
     /// none is typed; an empty login with no password to keep clears; anything else changes nothing.
-    private static func change(from stored: HelperCredentials?, login: String, typedPassword: String) -> Change? {
-        guard stored?.login != login || !typedPassword.isEmpty else { return nil }
-        let password = typedPassword.isEmpty ? stored?.password ?? "" : typedPassword
+    private static func change(from stored: HelperCredentials, login: String, typedPassword: String) -> Change? {
+        guard stored.login != login || !typedPassword.isEmpty else { return nil }
+        let password = typedPassword.isEmpty ? stored.password : typedPassword
         if login.isEmpty && password.isEmpty { return .clear }
-        return .save(login: login, password: password)
+        return .update(login: login, password: password)
     }
 
-    private static func canSignIn(_ credentials: HelperCredentials) -> Bool {
-        !credentials.login.isEmpty && !credentials.password.isEmpty
+    private static func saved(login: String, password: String) -> SettingsChange {
+        SettingsChange(read: .stored(login: login), changed: true, canSync: canSignIn(login: login, password: password))
+    }
+
+    private static func canSignIn(login: String, password: String) -> Bool {
+        !login.isEmpty && !password.isEmpty
     }
 }

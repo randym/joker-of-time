@@ -2,8 +2,9 @@ import Foundation
 @testable import AppCore
 import HelperClient
 
-/// A storage holding its one item in memory, as the keychain holds it, which refuses its reads, its writes or its
-/// removals when told.
+/// A storage holding its one item in memory and answering each call as the keychain does: an add over a held item and
+/// an update with none held are refused. Its reads, its writes or its removals are refused when told, a removal apart
+/// from the writes, so a delete then a refused add leaves nothing, as the keychain's does.
 final class InMemoryCredentialStorage: CredentialStorage, @unchecked Sendable {
     static let readRefused = CredentialStorageFailure(message: "the keychain refused the read")
     static let writeRefused = CredentialStorageFailure(message: "the keychain refused the write")
@@ -51,18 +52,25 @@ final class InMemoryCredentialStorage: CredentialStorage, @unchecked Sendable {
         return heldItem
     }
 
-    func write(_ credentials: HelperCredentials) throws(CredentialStorageFailure) {
+    func add(_ credentials: HelperCredentials) throws(CredentialStorageFailure) {
         lock.lock()
         defer { lock.unlock() }
-        if refusingWrites { throw Self.writeRefused }
+        guard !refusingWrites, heldItem == nil else { throw Self.writeRefused }
         heldItem = CredentialItem(login: credentials.login, password: credentials.password, browserID: credentials.browserID)
+    }
+
+    func update(login: String, password: String) throws(CredentialStorageFailure) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !refusingWrites, let held = heldItem else { throw Self.writeRefused }
+        heldItem = CredentialItem(login: login, password: password, browserID: held.browserID)
     }
 
     func writeBrowserID(_ browserID: String) throws(CredentialStorageFailure) {
         lock.lock()
         defer { lock.unlock() }
-        if refusingWrites { throw Self.writeRefused }
-        heldItem = heldItem.map { CredentialItem(login: $0.login, password: $0.password, browserID: browserID) }
+        guard !refusingWrites, let held = heldItem else { throw Self.writeRefused }
+        heldItem = CredentialItem(login: held.login, password: held.password, browserID: browserID)
     }
 
     func remove() throws(CredentialStorageFailure) {

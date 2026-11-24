@@ -16,13 +16,17 @@ struct DevDefaultsStorage: CredentialStorage {
         return CredentialItem(login: login, password: password, browserID: defaults.string(forKey: Self.browserIDKey))
     }
 
-    func write(_ credentials: HelperCredentials) {
+    func add(_ credentials: HelperCredentials) {
+        update(login: credentials.login, password: credentials.password)
+        writeBrowserID(credentials.browserID)
+    }
+
+    func update(login: String, password: String) {
         precondition(AppEnvironment.isLocal, "Production must never store credentials in UserDefaults")
         let defaults = UserDefaults.standard
-        defaults.set(credentials.login, forKey: Self.loginKey)
-        defaults.set(credentials.password, forKey: Self.passwordKey)
-        defaults.set(credentials.browserID, forKey: Self.browserIDKey)
-        AppLogger.debug("Credentials: saved to dev store for user \(credentials.login)")
+        defaults.set(login, forKey: Self.loginKey)
+        defaults.set(password, forKey: Self.passwordKey)
+        AppLogger.debug("Credentials: saved to dev store for user \(login)")
     }
 
     func writeBrowserID(_ browserID: String) {

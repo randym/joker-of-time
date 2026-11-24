@@ -47,8 +47,7 @@ struct KeychainStorage: CredentialStorage {
         return CredentialItem(login: login, password: password, browserID: comment.isEmpty ? nil : comment)
     }
 
-    func write(_ credentials: HelperCredentials) throws(CredentialStorageFailure) {
-        deleteItem()
+    func add(_ credentials: HelperCredentials) throws(CredentialStorageFailure) {
         var attributes = itemQuery
         attributes[kSecAttrGeneric as String] = Data(credentials.login.utf8)
         attributes[kSecAttrComment as String] = credentials.browserID
@@ -57,9 +56,19 @@ struct KeychainStorage: CredentialStorage {
         let status = SecItemAdd(attributes as CFDictionary, nil)
         guard status == errSecSuccess else {
             AppLogger.error("Credentials: Keychain save failed (status=\(status))")
-            throw CredentialStorageFailure(message: L10n.string("credentials.error.save_failed"))
+            throw Self.writeRefused
         }
         AppLogger.debug("Credentials: saved for user \(credentials.login)")
+    }
+
+    func update(login: String, password: String) throws(CredentialStorageFailure) {
+        let changes = [kSecAttrGeneric as String: Data(login.utf8), kSecValueData as String: Data(password.utf8)]
+        let status = SecItemUpdate(itemQuery as CFDictionary, changes as CFDictionary)
+        guard status == errSecSuccess else {
+            AppLogger.error("Credentials: Keychain save failed (status=\(status))")
+            throw Self.writeRefused
+        }
+        AppLogger.debug("Credentials: saved for user \(login)")
     }
 
     func writeBrowserID(_ browserID: String) throws(CredentialStorageFailure) {
@@ -67,7 +76,7 @@ struct KeychainStorage: CredentialStorage {
         let status = SecItemUpdate(itemQuery as CFDictionary, update as CFDictionary)
         guard status == errSecSuccess else {
             AppLogger.error("Credentials: Keychain browser id write failed (status=\(status))")
-            throw CredentialStorageFailure(message: L10n.string("credentials.error.save_failed"))
+            throw Self.writeRefused
         }
     }
 
@@ -77,16 +86,17 @@ struct KeychainStorage: CredentialStorage {
         let status = SecItemDelete(itemQuery as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {
             AppLogger.error("Credentials: Keychain delete failed (status=\(status))")
-            throw CredentialStorageFailure(message: L10n.string("credentials.error.save_failed"))
+            throw Self.writeRefused
         }
         guard try read() == nil else {
             AppLogger.error("Credentials: Keychain item still there after its delete")
-            throw CredentialStorageFailure(message: L10n.string("credentials.error.save_failed"))
+            throw Self.writeRefused
         }
         AppLogger.info("Credentials: cleared")
     }
 
-    private func deleteItem() {
-        SecItemDelete(itemQuery as CFDictionary)
+    /// Any change the keychain refuses, as Settings says it.
+    private static var writeRefused: CredentialStorageFailure {
+        CredentialStorageFailure(message: L10n.string("credentials.error.save_failed"))
     }
 }

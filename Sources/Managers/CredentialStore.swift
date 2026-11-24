@@ -2,8 +2,8 @@ import Foundation
 import AppCore
 
 /// The stored credentials and this Mac's browser id, by AppCore's rules: in the keychain in a built app, in UserDefaults
-/// (dev keys only) in a local one. Every call runs on the store's own serial queue: a read between a save's delete and
-/// its add would find nothing, and two first reads of an item 1.1.0 stored would each give it a browser id.
+/// (dev keys only) in a local one. Every call runs on the store's own serial queue: a close chooses between an add and
+/// an update from its own read, and two first reads of an item 1.1.0 stored would each give it a browser id.
 final class CredentialStore: Sendable {
     static let shared = CredentialStore()
 
