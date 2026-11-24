@@ -30,7 +30,7 @@ final class RetryTests: XCTestCase {
         }
         let unconfirmed = HelperOutcome.punchUnconfirmed(nil, followUpSync: .failed(.timeout, nil))
         XCTAssertNil(AppCommand.clockIn.response(after: unconfirmed, retriesSoFar: 0, calendar: calendar).retry)
-        for outcome in [HelperOutcome.failed(.notFound, nil), .failed(.unreadableTimecard, nil), .stateUnknown] {
+        for outcome in [HelperOutcome.failed(.notFound, nil), .failed(.unreadableTimecard, nil), .failed(.unknown, nil), .stateUnknown] {
             let response = AppCommand.sync(.wake).response(after: outcome, retriesSoFar: 0, calendar: calendar)
             XCTAssertNil(response.retry, "\(outcome)")
         }

@@ -10,7 +10,10 @@ enum SiteFailure: Error, Equatable, CustomStringConvertible {
     case timedOut
     /// 404 or 410: the address is wrong or gone.
     case notFound
-    /// Any other status of 400 or more, or the site's own answer that it is failing.
+    /// Any other status from 400 to 499: the site refused the request itself (a throttle, a block, a request it won't
+    /// take).
+    case requestRefused(status: Int)
+    /// A status of 500 or more, or the site's own answer that it is failing.
     case serverError
     /// The site asked for a sign-in: the recorder refused its stored sign-in, or the admin side served its session-expired
     /// page at its own address, before the command's sign-in.
@@ -37,6 +40,7 @@ enum SiteFailure: Error, Equatable, CustomStringConvertible {
         case .unreachable(neverLeft: false): return "no answer"
         case .timedOut: return "no answer in time"
         case .notFound: return "not found (404 or 410)"
+        case .requestRefused(let status): return "the site refused the request (\(status))"
         case .serverError: return "the site is failing"
         case .signedOut: return "the site asked for a sign-in"
         case .sessionEndedAfterSignIn: return "the admin side ended its session after the sign-in"

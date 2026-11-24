@@ -144,6 +144,11 @@ function openAdmin(request, response, url, port) {
 
 async function signIn(request, response, port) {
   const fields = await readFields(request);
+  if (state.read("fault").fault === "admin-sign-in-throttled") {
+    log("sign-in throttled");
+    response.writeHead(429, PAGE_HEADERS);
+    return response.end("<!DOCTYPE html><title>429</title><h1>Too Many Requests</h1>");
+  }
   const refused =
     !signInCookies.has(cookie(request, "login_session")) ||
     !isSignInAsServed(fields) ||

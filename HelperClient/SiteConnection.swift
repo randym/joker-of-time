@@ -120,10 +120,13 @@ final class SiteConnection {
         }
     }
 
-    /// 404 and 410 are not found (the address is wrong or gone), any other status of 400 or more the site failing.
+    /// 404 and 410 are not found (the address is wrong or gone), 500 and up the site failing, any other status of 400
+    /// or more the site refusing the request.
     private static func check(_ status: Int) throws {
         guard status >= 400 else { return }
-        throw status == 404 || status == 410 ? SiteFailure.notFound : SiteFailure.serverError
+        if status == 404 || status == 410 { throw SiteFailure.notFound }
+        if status >= 500 { throw SiteFailure.serverError }
+        throw SiteFailure.requestRefused(status: status)
     }
 
     /// The charset the answer names, utf-8 when it names none or one the platform doesn't know.

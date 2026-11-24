@@ -133,7 +133,9 @@ final class DriverTests: RemoteEmulatorTestCase {
         XCTAssertEqual(mockSaid("gateway sign-in"), 1, "the recorder's sign-in kept")
     }
 
-    /// Each HTTP failure's code (requirement 16): no connection, a request past its bound, and a 404.
+    /// Each HTTP failure's code (requirement 16): no connection, a request past its bound, a 404, and a 429 to the admin
+    /// sign-in, unknown after its one post. Answered server_error, the throttled sign-in is retried by the app's
+    /// background syncs, each retry posting the password again.
     func testEachHTTPFailuresCode() async throws {
         let nowhere = try SiteAddresses(
             recorder: URL(string: "http://127.0.0.1:1/recorder/")!, admin: URL(string: "http://127.0.0.1:1/admin")!,
@@ -142,7 +144,10 @@ final class DriverTests: RemoteEmulatorTestCase {
         let unreachable = await HTTPSiteDriver(site: nowhere, bound: 5, log: { _, _ in }).answer(.authenticate, with: Self.credentials)
         XCTAssertEqual(unreachable, .failed(.siteUnreachable, nil))
 
-        for (fault, code, bound) in [("admin-timecard-held", HelperErrorCode.timeout, 1.0), ("admin-timecard-404", .notFound, 5)] {
+        let faults: [(String, HelperErrorCode, TimeInterval)] = [
+            ("admin-timecard-held", .timeout, 1), ("admin-timecard-404", .notFound, 5), ("admin-sign-in-throttled", .unknown, 5),
+        ]
+        for (fault, code, bound) in faults {
             try mockState("fault", fault)
             let (driver, _) = driver(bound: bound)
             _ = await driver.answer(.authenticate, with: Self.credentials)
@@ -150,6 +155,7 @@ final class DriverTests: RemoteEmulatorTestCase {
 
             XCTAssertEqual(answer, .failed(code, nil), fault)
         }
+        XCTAssertEqual(mockSaid("admin sign-in throttled"), 1, "the throttled sign-in posted once")
     }
 
     /// A redirect to, or a form posting to, a host the site was not configured with is refused before anything is sent

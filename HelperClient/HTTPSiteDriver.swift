@@ -43,6 +43,9 @@ final class HTTPSiteDriver: SiteDriver {
         case .timedOut: return .timeout
         case .notFound: return .notFound
         case .serverError: return .serverError
+        // Not server_error, which the app's background syncs retry: a sign-in throttled or blocked would post the
+        // password again at each retry.
+        case .requestRefused: return .unknown
         case .signedOut: return .authenticationRequired
         // Not a sign-in asked: that would sign in again and send the command again, and the password would reach the
         // admin form a second time in it. Each command opens its admin session afresh, so the next one tries again.

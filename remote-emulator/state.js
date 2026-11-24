@@ -36,6 +36,7 @@ const FAULTS = [
   "admin-form-action-foreign",
   "admin-door-expired",
   "admin-sign-in-refused",
+  "admin-sign-in-throttled",
   "admin-page-expired",
   "admin-form-served-back",
   "admin-timecard-404",

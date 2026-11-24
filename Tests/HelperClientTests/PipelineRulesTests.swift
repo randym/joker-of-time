@@ -10,6 +10,7 @@ final class PipelineRulesTests: XCTestCase {
         let table: [(Error, HelperErrorCode)] = [
             (SiteFailure.unreachable(neverLeft: true), .siteUnreachable), (SiteFailure.unreachable(neverLeft: false), .siteUnreachable),
             (SiteFailure.timedOut, .timeout), (SiteFailure.notFound, .notFound), (SiteFailure.serverError, .serverError),
+            (SiteFailure.requestRefused(status: 429), .unknown),
             (SiteFailure.signedOut, .authenticationRequired), (SiteFailure.sessionEndedAfterSignIn, .unknown),
             (SiteFailure.signInRefused, .invalidCredentials),
             (SiteFailure.twoStepAsked, .unknown), (SiteFailure.unsupportedRecorder, .unknown),
