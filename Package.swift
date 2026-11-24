@@ -27,7 +27,8 @@ let package = Package(
         ),
         .testTarget(
             name: "HelperClientTests",
-            dependencies: ["HelperClient"]
+            dependencies: ["HelperClient"],
+            exclude: ["fake-helper.sh"]
         )
     ]
 )
