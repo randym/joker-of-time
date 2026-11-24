@@ -65,6 +65,16 @@ final class AdminPageTests: XCTestCase {
         }
     }
 
+    /// The session-expired page is known by the class the site gives its body, its message in any language: the site
+    /// may not answer in the English asked for, and the page read as any other ends the command unknown where
+    /// requirement 15 asks for a sign-in.
+    func testTheSessionExpiredPageIsKnownByItsPageClassInAnyLanguage() {
+        let message = Self.dialog("セッションの有効期限が切れました。もう一度ログインしてください。")
+        guard case .sessionExpired = page(#"<div class="htBlock-body specific-other_8">\#(message)</div>"#).kind else {
+            return XCTFail("the session-expired page in Japanese")
+        }
+    }
+
     private func page(_ body: String) -> AdminPage {
         let html = #"<html><head><meta charset="utf-8"><title>made up</title></head><body>\#(body)</body></html>"#
         return AdminPage(HTMLPage(html: html, url: URL(string: "https://s3.example/admin/fedcba9876543210fedcba9876543210")!))

@@ -23,6 +23,9 @@ struct AdminPage {
     private static let dialogMessageClass = "htBlock-dialog_message"
     /// The site shows other dialogs over a readable table: only this message is the session's end.
     private static let sessionExpiredMessage = "Your session has expired"
+    /// The class the site gives the session-expired page's body (the sign-in pages' is specific-other_7, the
+    /// timecard's specific-other_9): a dialog on it is the session's end, in whatever language the site answered.
+    private static let sessionExpiredPageClass = "specific-other_8"
     private static let tableContainerClasses = ["htBlock-adjastableTableF", "htBlock-adjastableTableF_inner"]
     private static let timecardPageID = "/working/monthly_individual_working_list"
     private static let previousPeriodButton = "before_month"
@@ -38,13 +41,18 @@ struct AdminPage {
     }
 
     private static func kind(of page: HTMLPage) -> Kind {
-        let messages = page.elements(withClass: dialogMessageClass).map(\.text)
-        if messages.contains(where: { $0.range(of: sessionExpiredMessage, options: .caseInsensitive) != nil }) {
-            return .sessionExpired
-        }
+        if isSessionExpired(page) { return .sessionExpired }
         if let form = page.forms.first(where: SignInForm.isOne) { return .signInForm(SignInForm(form)) }
         if let rows = timecardRows(on: page) { return .timecard(rows) }
         return .other
+    }
+
+    /// The session-expired dialog: its message in English, or any dialog on the page the site draws it on.
+    private static func isSessionExpired(_ page: HTMLPage) -> Bool {
+        let messages = page.elements(withClass: dialogMessageClass).map(\.text)
+        guard !messages.isEmpty else { return false }
+        if !page.elements(withClass: sessionExpiredPageClass).isEmpty { return true }
+        return messages.contains { $0.range(of: sessionExpiredMessage, options: .caseInsensitive) != nil }
     }
 
     /// Every body row of the tables under the timecard's container, by the first of its two classes the page has;
