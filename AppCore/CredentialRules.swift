@@ -58,12 +58,13 @@ public struct CredentialRules: Sendable {
         }
     }
 
-    /// Saves or clears what Settings holds as it closes, or leaves the store alone. The browser id is this Mac's, kept
-    /// across saves: the recorder knows the Mac by it.
-    public func applySettingsClose(login: String, typedPassword: String) -> SettingsChange {
+    /// Saves or clears what Settings holds as it closes, or leaves the store alone. `loginFromRead` says a read that
+    /// succeeded filled the login field. The browser id is this Mac's, kept across saves: the recorder knows the Mac by
+    /// it.
+    public func applySettingsClose(login: String, typedPassword: String, loginFromRead: Bool) -> SettingsChange {
         let login = login.trimmingCharacters(in: .whitespaces)
         let before = read()
-        switch Self.change(from: before, login: login, typedPassword: typedPassword) {
+        switch Self.change(from: before, login: login, typedPassword: typedPassword, loginFromRead: loginFromRead) {
         case nil:
             let canSync = before.credentials.map(Self.canSignIn) ?? false
             return SettingsChange(read: before.keychainRead, changed: false, canSync: canSync)
@@ -91,10 +92,16 @@ public struct CredentialRules: Sendable {
         return made
     }
 
-    /// With nothing stored, empty fields change nothing: 1.1.0 cleared, stopping the queue and resetting the session at
-    /// every such close. Over an item that couldn't be read, only a typed password saves: a clear would delete an item
-    /// that only failed to read, and a login saved alone would replace its password with an empty one.
-    private static func change(from before: CredentialsRead, login: String, typedPassword: String) -> Change? {
+    /// A login no read filled is not one the user was shown: the field is as Settings opened it before a read
+    /// succeeded, or as typed, and taken as an edit an empty one would save an empty login over the stored one. So
+    /// without a login from a read, only a login and a password both typed save. With nothing stored, empty fields change
+    /// nothing: 1.1.0 cleared, stopping the queue and resetting the session at every such close. Over an item that
+    /// couldn't be read, only a typed password saves: a clear would delete an item that only failed to read, and a login
+    /// saved alone would replace its password with an empty one.
+    private static func change(
+        from before: CredentialsRead, login: String, typedPassword: String, loginFromRead: Bool
+    ) -> Change? {
+        guard loginFromRead || (!login.isEmpty && !typedPassword.isEmpty) else { return nil }
         switch before {
         case .stored(let stored):
             return change(from: stored, login: login, typedPassword: typedPassword)

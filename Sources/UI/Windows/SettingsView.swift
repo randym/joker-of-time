@@ -7,6 +7,7 @@ struct SettingsView: View {
     @ObservedObject private var settingsWindow = SettingsWindowController.shared
     @State private var credentialsUsername: String = ""
     @State private var credentialsPassword: String = ""
+    @State private var loginFromRead = false
     @FocusState private var credentialsUsernameFocused: Bool
 
     private var workdayHoursBinding: Binding<Double> {
@@ -50,6 +51,27 @@ struct SettingsView: View {
         settingsWindow.credentialsFocusPending = false
         credentialsUsernameFocused = true
         withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo("credentialsSection") }
+    }
+
+    /// The fields as Settings appears: both empty, then the login from a fresh read once one succeeds, marked as read; a
+    /// failed read fills nothing. The read can wait on a keychain prompt: a login typed meanwhile is kept, unmarked.
+    private func fillCredentials() {
+        credentialsUsername = ""
+        credentialsPassword = ""
+        loginFromRead = false
+        publishCredentials()
+        CredentialsManager.shared.load { read in
+            guard let login = read.loginToShow, credentialsUsername.isEmpty else { return }
+            credentialsUsername = login
+            loginFromRead = true
+            publishCredentials()
+        }
+    }
+
+    private func publishCredentials() {
+        SettingsWindowController.shared.setCurrentCredentials(
+            username: credentialsUsername, password: credentialsPassword, loginFromRead: loginFromRead
+        )
     }
 
     var body: some View {
@@ -97,9 +119,7 @@ struct SettingsView: View {
                                     TextField(L10n.string("credentials.login_id"), text: $credentialsUsername)
                                         .textFieldStyle(.roundedBorder)
                                         .focused($credentialsUsernameFocused)
-                                        .onChange(of: credentialsUsername) { _ in
-                                            SettingsWindowController.shared.setCurrentCredentials(username: credentialsUsername, password: credentialsPassword)
-                                        }
+                                        .onChange(of: credentialsUsername) { _ in publishCredentials() }
                                 }
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(L10n.string("credentials.password"))
@@ -107,9 +127,7 @@ struct SettingsView: View {
                                         .foregroundStyle(.secondary)
                                     SecureField(L10n.string("credentials.password"), text: $credentialsPassword, prompt: Text(credentials.hasStoredCredentials ? L10n.string("credentials.masked") : L10n.string("credentials.password")))
                                         .textFieldStyle(.roundedBorder)
-                                        .onChange(of: credentialsPassword) { _ in
-                                            SettingsWindowController.shared.setCurrentCredentials(username: credentialsUsername, password: credentialsPassword)
-                                        }
+                                        .onChange(of: credentialsPassword) { _ in publishCredentials() }
                                 }
                                 if let status = credentials.keychainErrorMessage {
                                     Text(status)
@@ -118,11 +136,7 @@ struct SettingsView: View {
                                 }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .onAppear {
-                                credentialsUsername = credentials.username
-                                credentialsPassword = ""
-                                SettingsWindowController.shared.setCurrentCredentials(username: credentialsUsername, password: credentialsPassword)
-                            }
+                            .onAppear { fillCredentials() }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .id("credentialsSection")

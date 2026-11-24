@@ -14,9 +14,13 @@ final class CredentialsManager: ObservableObject {
 
     private init() {}
 
-    /// Reads the store off main at launch, so the menu knows what is stored before a command reads it again.
-    func load() {
-        CredentialStore.shared.read { self.record($0.keychainRead) }
+    /// Reads the store off main, records what it found and hands it on: at launch, so the menu knows what is stored
+    /// before a command reads it again, and as Settings appears, for its login field.
+    func load(then completion: @escaping (KeychainRead) -> Void = { _ in }) {
+        CredentialStore.shared.read { read in
+            self.record(read.keychainRead)
+            completion(read.keychainRead)
+        }
     }
 
     /// What a read, a save or a clear found. Call on main.
@@ -37,9 +41,11 @@ final class CredentialsManager: ObservableObject {
 
     /// Closing Settings: saves or clears what its fields hold off main (CredentialStore), records it, then hands it on.
     func applySettings(
-        login: String, typedPassword: String, then completion: @escaping (SettingsChange) -> Void
+        login: String, typedPassword: String, loginFromRead: Bool, then completion: @escaping (SettingsChange) -> Void
     ) {
-        CredentialStore.shared.applySettings(login: login, typedPassword: typedPassword) { change in
+        CredentialStore.shared.applySettings(
+            login: login, typedPassword: typedPassword, loginFromRead: loginFromRead
+        ) { change in
             self.record(change.read)
             completion(change)
         }

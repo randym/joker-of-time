@@ -9,7 +9,7 @@ final class BrowserIDTests: XCTestCase {
     func testTheFirstSaveMakesItAndReadsGiveIt() throws {
         let storage = InMemoryCredentialStorage()
         let rules = CredentialRules(storage: storage)
-        _ = rules.applySettingsClose(login: "employee-1", typedPassword: "correct-horse")
+        _ = rules.applySettingsClose(login: "employee-1", typedPassword: "correct-horse", loginFromRead: true)
 
         let made = try XCTUnwrap(storage.item?.browserID)
         XCTAssertEqual(rules.read().credentials?.browserID, made)
@@ -23,9 +23,9 @@ final class BrowserIDTests: XCTestCase {
         )
         let rules = CredentialRules(storage: storage)
 
-        _ = rules.applySettingsClose(login: "employee-2", typedPassword: "")
+        _ = rules.applySettingsClose(login: "employee-2", typedPassword: "", loginFromRead: true)
         XCTAssertEqual(storage.item?.browserID, "browser-1")
-        _ = rules.applySettingsClose(login: "employee-2", typedPassword: "battery")
+        _ = rules.applySettingsClose(login: "employee-2", typedPassword: "battery", loginFromRead: true)
         XCTAssertEqual(storage.item?.browserID, "browser-1")
     }
 
@@ -52,9 +52,9 @@ final class BrowserIDTests: XCTestCase {
         let storage = InMemoryCredentialStorage(item: CredentialItem(login: "employee-1", password: "", browserID: "browser-1"))
         let rules = CredentialRules(storage: storage)
 
-        _ = rules.applySettingsClose(login: "", typedPassword: "")
+        _ = rules.applySettingsClose(login: "", typedPassword: "", loginFromRead: true)
         XCTAssertNil(storage.item)
-        _ = rules.applySettingsClose(login: "employee-2", typedPassword: "battery")
+        _ = rules.applySettingsClose(login: "employee-2", typedPassword: "battery", loginFromRead: true)
         let made = try XCTUnwrap(storage.item?.browserID)
         XCTAssertNotEqual(made, "browser-1")
     }

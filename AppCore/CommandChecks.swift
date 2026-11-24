@@ -14,6 +14,15 @@ public enum KeychainRead: Equatable {
     case noneStored
     /// The read failed; the message is the one Settings shows.
     case failed(message: String)
+
+    /// The login Settings shows from this read: the stored one, empty when none is stored, none when the read failed.
+    public var loginToShow: String? {
+        switch self {
+        case .stored(let login): return login
+        case .noneStored: return ""
+        case .failed: return nil
+        }
+    }
 }
 
 /// The checks a command runs first, and the keychain read they made, for the app to record.

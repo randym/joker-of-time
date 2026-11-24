@@ -11,17 +11,20 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, ObservableObje
     /// already open, and clears it.
     @Published var credentialsFocusPending = false
 
-    /// Current credentials field content. Updated by SettingsView so we can save on close only when changed.
+    /// Current credentials field content, and whether a read that succeeded filled the login. Updated by SettingsView so
+    /// we can save on close only when changed.
     private(set) var currentCredentialsUsername: String = ""
     private(set) var currentCredentialsPassword: String = ""
+    private(set) var currentLoginFromRead = false
 
     private override init() {
         super.init()
     }
 
-    func setCurrentCredentials(username: String, password: String) {
+    func setCurrentCredentials(username: String, password: String, loginFromRead: Bool) {
         currentCredentialsUsername = username
         currentCredentialsPassword = password
+        currentLoginFromRead = loginFromRead
     }
 
     func show(focusingCredentials: Bool = false) {
@@ -63,7 +66,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, ObservableObje
     /// changed or not, a sync when a login and a password are stored, as 1.1.0: asked after the save, it reads it.
     func windowWillClose(_ notification: Notification) {
         CredentialsManager.shared.applySettings(
-            login: currentCredentialsUsername, typedPassword: currentCredentialsPassword
+            login: currentCredentialsUsername, typedPassword: currentCredentialsPassword,
+            loginFromRead: currentLoginFromRead
         ) { change in
             self.settingsApplied(change)
         }

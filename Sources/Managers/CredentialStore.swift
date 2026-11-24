@@ -30,9 +30,13 @@ final class CredentialStore: Sendable {
 
     /// Saves or clears what Settings holds as it closes, or leaves the store alone, the read and the write in one turn
     /// of the queue, and hands what it did to main.
-    func applySettings(login: String, typedPassword: String, then completion: @escaping (SettingsChange) -> Void) {
+    func applySettings(
+        login: String, typedPassword: String, loginFromRead: Bool, then completion: @escaping (SettingsChange) -> Void
+    ) {
         queue.async {
-            let change = self.rules.applySettingsClose(login: login, typedPassword: typedPassword)
+            let change = self.rules.applySettingsClose(
+                login: login, typedPassword: typedPassword, loginFromRead: loginFromRead
+            )
             DispatchQueue.main.async { completion(change) }
         }
     }

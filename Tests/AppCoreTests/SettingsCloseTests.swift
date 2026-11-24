@@ -11,7 +11,9 @@ final class SettingsCloseTests: XCTestCase {
     /// A close with the login as stored and no password typed changes nothing, and syncs: 1.1.0's rule.
     func testACloseChangingNothingLeavesTheStoreAndSyncs() {
         let storage = InMemoryCredentialStorage(item: stored)
-        let change = CredentialRules(storage: storage).applySettingsClose(login: "employee-1", typedPassword: "")
+        let change = CredentialRules(storage: storage).applySettingsClose(
+            login: "employee-1", typedPassword: "", loginFromRead: true
+        )
 
         XCTAssertEqual(change, SettingsChange(read: .stored(login: "employee-1"), changed: false, canSync: true))
         XCTAssertEqual(storage.item, stored)
@@ -20,7 +22,9 @@ final class SettingsCloseTests: XCTestCase {
     /// A changed login saves with the stored password, as none was typed: 1.1.0's rule.
     func testAChangedLoginSavesKeepingTheStoredPassword() {
         let storage = InMemoryCredentialStorage(item: stored)
-        let change = CredentialRules(storage: storage).applySettingsClose(login: " employee-2 ", typedPassword: "")
+        let change = CredentialRules(storage: storage).applySettingsClose(
+            login: " employee-2 ", typedPassword: "", loginFromRead: true
+        )
 
         XCTAssertEqual(change, SettingsChange(read: .stored(login: "employee-2"), changed: true, canSync: true))
         XCTAssertEqual(storage.item, CredentialItem(login: "employee-2", password: "correct-horse", browserID: "browser-1"))
@@ -29,7 +33,9 @@ final class SettingsCloseTests: XCTestCase {
     /// A typed password saves, the login unchanged: the change that lifts a refusal of the old password.
     func testATypedPasswordSaves() {
         let storage = InMemoryCredentialStorage(item: stored)
-        let change = CredentialRules(storage: storage).applySettingsClose(login: "employee-1", typedPassword: "battery")
+        let change = CredentialRules(storage: storage).applySettingsClose(
+            login: "employee-1", typedPassword: "battery", loginFromRead: true
+        )
 
         XCTAssertEqual(change, SettingsChange(read: .stored(login: "employee-1"), changed: true, canSync: true))
         XCTAssertEqual(storage.item, CredentialItem(login: "employee-1", password: "battery", browserID: "browser-1"))
@@ -38,7 +44,7 @@ final class SettingsCloseTests: XCTestCase {
     /// An emptied login with no password to keep clears the store: 1.1.0's rule.
     func testAnEmptiedLoginWithNoPasswordToKeepClears() {
         let storage = InMemoryCredentialStorage(item: CredentialItem(login: "employee-1", password: "", browserID: "browser-1"))
-        let change = CredentialRules(storage: storage).applySettingsClose(login: "", typedPassword: "")
+        let change = CredentialRules(storage: storage).applySettingsClose(login: "", typedPassword: "", loginFromRead: true)
 
         XCTAssertEqual(change, SettingsChange(read: .noneStored, changed: true, canSync: false))
         XCTAssertNil(storage.item)
@@ -50,17 +56,38 @@ final class SettingsCloseTests: XCTestCase {
     func testOverAnUnreadableItemOnlyATypedPasswordSaves() {
         let storage = InMemoryCredentialStorage(item: stored)
         storage.refuseReads()
+        let rules = CredentialRules(storage: storage)
         let unreadable = SettingsChange(
             read: .failed(message: InMemoryCredentialStorage.readRefused.message), changed: false, canSync: false
         )
 
         for login in ["", "employee-1"] {
-            XCTAssertEqual(CredentialRules(storage: storage).applySettingsClose(login: login, typedPassword: ""), unreadable, login)
+            XCTAssertEqual(rules.applySettingsClose(login: login, typedPassword: "", loginFromRead: true), unreadable, login)
             XCTAssertEqual(storage.item, stored, login)
         }
-        let change = CredentialRules(storage: storage).applySettingsClose(login: "employee-1", typedPassword: "battery")
+        let change = rules.applySettingsClose(login: "employee-1", typedPassword: "battery", loginFromRead: true)
         XCTAssertEqual(change, SettingsChange(read: .stored(login: "employee-1"), changed: true, canSync: true))
         XCTAssertEqual(storage.item?.password, "battery")
+    }
+
+    /// A login no read filled is not taken as the user's edit: only a login and a password both typed save. Taken as
+    /// one, the field as Settings opened before a read succeeded would save its empty login over the stored one, and
+    /// every command after would sign in with it.
+    func testALoginNoReadFilledSavesOnlyWithBothFieldsTyped() {
+        let storage = InMemoryCredentialStorage(item: stored)
+        let rules = CredentialRules(storage: storage)
+        let unchanged = SettingsChange(read: .stored(login: "employee-1"), changed: false, canSync: true)
+
+        for (login, password) in [("", ""), ("employee-2", ""), ("", "battery")] {
+            let change = rules.applySettingsClose(login: login, typedPassword: password, loginFromRead: false)
+            XCTAssertEqual(change, unchanged, "\(login), \(password)")
+            XCTAssertEqual(storage.item, stored, "\(login), \(password)")
+        }
+        XCTAssertEqual(
+            rules.applySettingsClose(login: "employee-2", typedPassword: "battery", loginFromRead: false),
+            SettingsChange(read: .stored(login: "employee-2"), changed: true, canSync: true)
+        )
+        XCTAssertEqual(storage.item, CredentialItem(login: "employee-2", password: "battery", browserID: "browser-1"))
     }
 
     /// With nothing stored, a close with the fields empty changes nothing: 1.1.0 cleared, stopping the queue and
@@ -70,11 +97,11 @@ final class SettingsCloseTests: XCTestCase {
         let rules = CredentialRules(storage: storage)
 
         XCTAssertEqual(
-            rules.applySettingsClose(login: "", typedPassword: ""),
+            rules.applySettingsClose(login: "", typedPassword: "", loginFromRead: true),
             SettingsChange(read: .noneStored, changed: false, canSync: false)
         )
         XCTAssertEqual(
-            rules.applySettingsClose(login: "employee-1", typedPassword: "correct-horse"),
+            rules.applySettingsClose(login: "employee-1", typedPassword: "correct-horse", loginFromRead: true),
             SettingsChange(read: .stored(login: "employee-1"), changed: true, canSync: true)
         )
     }
@@ -84,7 +111,9 @@ final class SettingsCloseTests: XCTestCase {
     func testARefusedSaveIsNoChange() {
         let storage = InMemoryCredentialStorage(item: stored)
         storage.refuseWrites()
-        let change = CredentialRules(storage: storage).applySettingsClose(login: "employee-1", typedPassword: "battery")
+        let change = CredentialRules(storage: storage).applySettingsClose(
+            login: "employee-1", typedPassword: "battery", loginFromRead: true
+        )
 
         XCTAssertEqual(
             change,
