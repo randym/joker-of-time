@@ -17,7 +17,10 @@ async function liveBrowser(config: Config): Promise<Browser> {
 }
 
 async function newContext(config: Config): Promise<BrowserContext> {
-  const made = await (await liveBrowser(config)).newContext();
+  // English, whatever the Mac's language: the site draws a signed-out page, its session-expired dialog among them, in
+  // the language the browser asks for, and the helper knows that dialog by its English text (src/selectors.ts).
+  // Signed-in pages keep the account's language.
+  const made = await (await liveBrowser(config)).newContext({ locale: "en-US" });
   await made.addInitScript(SAVED_PUNCH_PURGE.script, SAVED_PUNCH_PURGE.prefixes);
   return made;
 }
