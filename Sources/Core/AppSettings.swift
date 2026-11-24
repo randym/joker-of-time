@@ -26,28 +26,21 @@ enum LogLevel: String, CaseIterable, Comparable, Identifiable {
 /// User-configurable settings for JokerOfTime.
 /// Production and dev settings are stored separately to prevent dev-only settings from leaking into production builds.
 /// - Production settings: workdayHours, runOnLogin (available in all builds)
-/// - Dev settings: kotBaseURL, nodePath, logLevel (dev builds only)
+/// - Dev settings: logLevel (dev builds only)
 /// Production builds only read/write production settings. Dev builds read/write both.
 final class AppSettings: ObservableObject {
     static let shared = AppSettings()
 
-    /// Default King of Time endpoint when user has not set a custom URL.
-    static let defaultKotURL = "https://s3.ta.kingoftime.jp/independent/recorder2/personal/"
-
     @Published var workdayHours: Double
     @Published var runOnLogin: Bool
-    @Published var kotBaseURL: String
     /// Minimum log level to emit. Default: none in production, verbose in local.
     @Published var logLevel: LogLevel
-    /// User-set path to Node.js binary; when non-empty we use this instead of auto-resolving. Empty = use resolved path (Homebrew / which node).
-    @Published var nodePath: String
 
     private static let defaultsKeyProduction = "JokerOfTimeSettings"
     private static let defaultsKeyDev = "JokerOfTimeSettings.Dev"
     
     private static let defaultWorkdayHours: Double = 9
     private static let defaultRunOnLogin: Bool = true
-    private static let defaultNodePath: String = ""
     private static let defaultLogLevelDev: LogLevel = .verbose
     private static let defaultLogLevelProd: LogLevel = .none
 
@@ -59,16 +52,12 @@ final class AppSettings: ObservableObject {
         workdayHours = prodStored?["workdayHours"] as? Double ?? Self.defaultWorkdayHours
         runOnLogin = prodStored?["runOnLogin"] as? Bool ?? Self.defaultRunOnLogin
         
-        kotBaseURL = Self.defaultKotURL
-        nodePath = Self.defaultNodePath
         logLevel = Self.defaultLogLevelProd
         
         guard AppEnvironment.isLocal else { return }
         
         let devStored = defaults.dictionary(forKey: Self.defaultsKeyDev)
 
-        kotBaseURL = devStored?["kotBaseURL"] as? String ?? kotBaseURL
-        nodePath = devStored?["nodePath"] as? String ?? nodePath
         logLevel = (devStored?["logLevel"] as? String).flatMap(LogLevel.init) ?? logLevel
     }
 
@@ -84,8 +73,6 @@ final class AppSettings: ObservableObject {
         guard AppEnvironment.isLocal else { return }
         
         let devPayload: [String: Any] = [
-            "kotBaseURL": kotBaseURL,
-            "nodePath": nodePath,
             "logLevel": logLevel.rawValue
         ]
         defaults.set(devPayload, forKey: Self.defaultsKeyDev)

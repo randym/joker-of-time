@@ -22,8 +22,8 @@ final class ChecksTests: XCTestCase {
             CommandChecks(failure: .keychainFailed, keychainRead: .failed(message: "locked"))
         )
         XCTAssertEqual(
-            CommandChecks.run(networkConnected: true, readKeychain: { .stored }),
-            CommandChecks(failure: nil, keychainRead: .stored)
+            CommandChecks.run(networkConnected: true, readKeychain: { .stored(login: "someone") }),
+            CommandChecks(failure: nil, keychainRead: .stored(login: "someone"))
         )
     }
 }

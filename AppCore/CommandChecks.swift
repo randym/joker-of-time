@@ -9,7 +9,8 @@ public enum CheckFailure: Equatable {
 
 /// What reading the stored credentials found.
 public enum KeychainRead: Equatable {
-    case stored
+    /// Credentials are stored for this login.
+    case stored(login: String)
     case noneStored
     /// The read failed; the message is the one Settings shows.
     case failed(message: String)

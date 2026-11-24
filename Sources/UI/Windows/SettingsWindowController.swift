@@ -6,19 +6,12 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     static let shared = SettingsWindowController()
     private var window: NSWindow?
 
-    /// Current URL field content (trimmed). Updated by SettingsView.
-    private(set) var currentURLString: String = ""
-
     /// Current credentials field content. Updated by SettingsView so we can save on close only when changed.
     private(set) var currentCredentialsUsername: String = ""
     private(set) var currentCredentialsPassword: String = ""
 
     private override init() {
         super.init()
-    }
-
-    func setCurrentURLString(_ trimmed: String) {
-        currentURLString = trimmed
     }
 
     func setCurrentCredentials(username: String, password: String) {
@@ -48,9 +41,6 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         self.window = window
 
-        setCurrentURLString(AppSettings.shared.kotBaseURL)
-        AppLogger.info("Settings: show() — synced currentURLString=\(AppSettings.shared.kotBaseURL.isEmpty ? "(empty)" : AppSettings.shared.kotBaseURL)")
-
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
@@ -60,41 +50,23 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         return true
     }
 
-    /// When Settings closes, save credentials to keychain if login ID or password changed, stop daemon so next run uses new account, then re-run preflight when appropriate.
+    /// Closing Settings saves or clears the credentials its fields hold. A change replaces whatever the queue signed in
+    /// with, and the session read with it: the queue is stopped once, here, and the session reset. Then, changed or not,
+    /// a sync when a login and a password are stored, as 1.1.0.
     func windowWillClose(_ notification: Notification) {
-        let un = currentCredentialsUsername.trimmingCharacters(in: .whitespaces)
-        let pw = currentCredentialsPassword
-        let stored = CredentialsManager.shared.loadCredentials()
-        let usernameChanged = stored?.username != un
-        let passwordEntered = !pw.isEmpty
-        let credentialsChanged = usernameChanged || passwordEntered
-
-        if credentialsChanged {
-            let effectivePassword = pw.isEmpty ? (stored?.password ?? "") : pw
-            if !un.isEmpty || !effectivePassword.isEmpty {
-                if CredentialsManager.shared.saveCredentials(username: un, password: effectivePassword) {
-                    AppLogger.info("Settings: credentials updated on close, stopping daemon and re-running preflight")
-                    SessionManager.shared.clearSessionStateForNewCredentials()
-                }
-            } else {
-                CredentialsManager.shared.clearCredentials()
-                AutomationInvoker.shared.stopDaemon()
-                SessionManager.shared.onCredentialsCleared()
-            }
+        let change = CredentialsManager.shared.applySettings(
+            login: currentCredentialsUsername, typedPassword: currentCredentialsPassword
+        )
+        if change.changed {
+            AppLogger.info("Settings: credentials changed on close; the next command signs in afresh")
+            AutomationController.shared.stop()
+            SessionManager.shared.reset()
         }
-
-        // Only trigger a resync when we actually have stored credentials. If the user
-        // closes Settings without entering credentials, leave the app in a clear
-        // \"credentials needed\" state and let the next user-initiated command re-run
-        // preflight and reopen Settings.
-        if let nowStored = CredentialsManager.shared.loadCredentials(),
-           !nowStored.username.trimmingCharacters(in: .whitespaces).isEmpty,
-           !nowStored.password.isEmpty {
-            AppLogger.info("Settings: window closed with stored credentials, fetching timecard status from King of Time (with backoff retry, will update session state)")
-            AutomationController.shared.requestResync(source: .settingsClose)
-        } else {
-            AppLogger.info("Settings: window closed without stored credentials; skipping fetch of timecard status from King of Time")
+        guard change.canSync else {
+            AppLogger.info("Settings: closed without a login and a password stored; no sync")
+            return
         }
+        AppLogger.info("Settings: closed with credentials stored, syncing the timecard")
+        AutomationController.shared.requestResync(source: .settingsClose)
     }
-
 }

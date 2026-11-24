@@ -8,7 +8,7 @@ final class AboutWindowController {
 
     private init() {}
 
-    func show(status: String, host: String, username: String?, nodeVersion: String) {
+    func show(status: String, host: String, username: String?) {
         if let panel, panel.isVisible {
             panel.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
@@ -19,8 +19,7 @@ final class AboutWindowController {
         let rootView = AboutView(
             status: status,
             host: host,
-            username: username,
-            nodeVersion: nodeVersion
+            username: username
         )
         let hosting = NSHostingController(rootView: rootView)
         let panel = NSPanel(

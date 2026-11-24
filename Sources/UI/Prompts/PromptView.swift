@@ -104,8 +104,9 @@ enum PromptPresenter {
         currentPanel = nil
     }
     
-    /// Present a prompt with the given content. Call on main.
+    /// Present a prompt with the given content, closing the one open first: one prompt at a time. Call on main.
     static func present<Content: PromptContent>(content: Content.Type) {
+        closeIfOpen()
         let panel = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: 420, height: 220),
             styleMask: [.titled, .closable],

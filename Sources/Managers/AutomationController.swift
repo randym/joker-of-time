@@ -1,212 +1,125 @@
 import Foundation
-import Combine
+import AppCore
+import HelperClient
 
-/// High-level automation entrypoint for the app. All automation flows
-/// (startup resync, auto-resync, manual Sync, Clock In, Clock Out) should
-/// eventually route through this controller.
-enum AutomationCommandKind {
-    case resync
-    case clockIn
-    case clockOut
-}
-
-enum AutomationErrorKind {
-    case preflight
-    case node
-    case busy
-}
-
-struct AutomationError {
-    let kind: AutomationErrorKind
-    let code: String
-    let message: String
-}
-
-enum AutomationEvent {
-    case started(kind: AutomationCommandKind)
-    case succeeded(kind: AutomationCommandKind, payload: TimecardStatusPayload?)
-    case failed(kind: AutomationCommandKind, error: AutomationError)
-    case busy(kind: AutomationCommandKind)
-}
-
-/// Initial, behavior-preserving façade: delegate to existing functions.
-/// Later phases will move logic into command types and events.
-final class AutomationController {
+/// Carries every command the app sends the site, from the ask to what its turn's end calls for: the checks, the queue,
+/// and the one retry waiting.
+final class AutomationController: NSObject {
     static let shared = AutomationController()
 
-    /// Event stream for all automation activity. In early phases this is a
-    /// mirror of existing behavior; later phases will drive SessionManager/UI
-    /// directly from these events.
-    let events = PassthroughSubject<AutomationEvent, Never>()
+    private let queue: HelperQueue<CommandAsk>
+    /// The checks run here in the order asked, so commands reach the queue in that order: on the global queue, a Clock
+    /// In and a Clock Out pressed in turn could reach it the other way round.
+    private let checks = DispatchQueue(label: "io.github.randym.JokerOfTime.checks")
+    private var numbering = AskNumbering()
+    /// At most one retry waits, with the timer that runs it.
+    private var pendingRetry: (retry: CommandResponse.Retry, timer: Timer)?
 
-    private var currentCommand: AutomationCommandKind?
-
-    private init() {}
-
-    enum ResyncSource {
-        case startup
-        case wake
-        case network
-        case settingsClose
-        case manual
+    private override init() {
+        queue = HelperQueue(
+            site: .bundled,
+            credentials: { CredentialStore.shared.read().credentials },
+            log: AutomationController.log,
+            onEvent: { SessionManager.shared.queueReported($0) }
+        )
+        super.init()
     }
 
-    /// Single-flight guard: ensure only one automation command runs at a time.
-    /// On contention, emit a BUSY event and return false.
-    private func beginCommand(_ kind: AutomationCommandKind) -> Bool {
-        if currentCommand != nil {
-            AppLogger.info("AutomationController: \(kind) requested but \(String(describing: currentCommand)) already running; reporting busy")
-            events.send(.busy(kind: kind))
-            return false
-        }
-        AppLogger.info("AutomationController: starting \(kind)")
-        currentCommand = kind
-        events.send(.started(kind: kind))
-        return true
+    /// A sync asked while a retry waits runs in its place and carries its count on: a wake during a startup sync's
+    /// backoff runs no second chain of retries.
+    func requestResync(source: SyncSource) {
+        let retriesSoFar = pendingRetry?.retry.retriesSoFar ?? 0
+        cancelPendingRetry()
+        ask(.sync(source), retriesSoFar: retriesSoFar)
     }
 
-    private func endCommand() {
-        currentCommand = nil
-    }
-
-    /// Shared handler for command results: map Result into events and, if the error
-    /// comes from preflight, route through PreflightUIHandler using the provided
-    /// preflight UI context.
-    private func handleCommandResult(
-        kind: AutomationCommandKind,
-        preflightContext: PreflightUIContext,
-        result: Result<Void, Error>
-    ) {
-        switch result {
-        case .success:
-            AppLogger.info("AutomationController: \(kind) succeeded")
-            events.send(.succeeded(kind: kind, payload: nil))
-
-        case .failure(let error):
-            if let preflightErr = error as? PreflightFailureError {
-                let failure = preflightErr.failure
-                AppLogger.info("AutomationController: \(kind) failed with preflight \(failure.kind) reasonKey=\(failure.reasonKey)")
-                let automationError = AutomationError(
-                    kind: .preflight,
-                    code: failure.reasonKey,
-                    message: failure.reasonKey
-                )
-                events.send(.failed(kind: kind, error: automationError))
-                PreflightUIHandler.handleFailure(failure, context: preflightContext)
-            } else {
-                AppLogger.error("AutomationController: \(kind) failed with node error: \(error.localizedDescription)")
-                let code: String
-                switch kind {
-                case .resync:
-                    code = "resync_failed"
-                case .clockIn:
-                    code = "clockIn_failed"
-                case .clockOut:
-                    code = "clockOut_failed"
-                }
-                let automationError = AutomationError(
-                    kind: .node,
-                    code: code,
-                    message: error.localizedDescription
-                )
-                events.send(.failed(kind: kind, error: automationError))
-            }
-        }
-        endCommand()
-    }
-
-    /// Shared runner for ResyncCommand with backoff.
-    private func runResyncWithBackoff(
-        context: PreflightUIContext,
-        uiContext: PreflightUIContext
-    ) {
-        BackoffRetryRunner.run(command: ResyncCommand(context: context)) { result in
-            self.handleCommandResult(kind: .resync, preflightContext: uiContext, result: result)
-        }
-    }
-
-    /// Request a resync of the timecard / session state.
-    func requestResync(source: ResyncSource) {
-        guard beginCommand(.resync) else { return }
-        switch source {
-        case .startup:
-            runResyncWithBackoff(context: .startup, uiContext: .startup)
-
-        case .wake:
-            runResyncWithBackoff(context: .autoResync, uiContext: .autoResync)
-
-        case .network:
-            runResyncWithBackoff(context: .autoResync, uiContext: .autoResync)
-
-        case .settingsClose:
-            runResyncWithBackoff(context: .settingsClose, uiContext: .settingsClose)
-
-        case .manual:
-            // Manual Sync from the menu: run preflight first, then refresh timecard.
-            // If preflight fails, end the command so other automations aren't blocked.
-            DispatchQueue.global(qos: .userInitiated).async {
-                let outcome = PreflightRunner.runPreflightOutcome()
-                DispatchQueue.main.async {
-                    if outcome.success {
-                        SessionManager.shared.recheckTimecardStatus()
-                        self.endCommand()
-                    } else {
-                        if let failure = outcome.failure {
-                            PreflightUIHandler.handleFailure(failure, context: .manualSync)
-                        }
-                        self.endCommand()
-                    }
-                }
-            }
-        }
-    }
-
-    /// Request a Clock In operation initiated by the user.
-    /// Runs preflight first; only proceeds if preflight passes and no other command is running.
     func requestClockIn() {
-        AppLogger.info("AutomationController: clockIn requested — running preflight")
-        DispatchQueue.global(qos: .userInitiated).async {
-            let outcome = PreflightRunner.runPreflightOutcome()
-            DispatchQueue.main.async {
-                guard outcome.success else {
-                    if let failure = outcome.failure {
-                        PreflightUIHandler.handleFailure(failure, context: .manualSync)
-                    }
-                    return
-                }
-                guard self.beginCommand(.clockIn) else { return }
-                DispatchQueue.global(qos: .userInitiated).async {
-                    let result = ClockInCommand().execute()
-                    DispatchQueue.main.async {
-                        self.handleCommandResult(kind: .clockIn, preflightContext: .manualSync, result: result)
-                    }
-                }
+        ask(.clockIn, retriesSoFar: 0)
+    }
+
+    func requestClockOut() {
+        ask(.clockOut, retriesSoFar: 0)
+    }
+
+    /// After the credentials change, and at quit: what waits is answered cancelled, the next command signs in afresh,
+    /// no retry waits, and nothing asked before now is queued or carried out.
+    func stop() {
+        queue.stop()
+        cancelPendingRetry()
+        numbering.markStop()
+    }
+
+    private func ask(_ command: AppCommand, retriesSoFar: Int) {
+        let ask = numbering.ask(command, retriesSoFar: retriesSoFar)
+        let networkConnected = PreflightState.shared.networkConnected
+        AppLogger.info("Command: ask \(ask.number), \(command), \(retriesSoFar) retries so far")
+        checks.async {
+            let checked = CommandChecks.run(networkConnected: networkConnected) {
+                CredentialStore.shared.read().keychainRead
             }
+            DispatchQueue.main.async { self.checked(ask, checked) }
         }
     }
 
-    /// Request a Clock Out operation initiated by the user.
-    /// Runs preflight first; only proceeds if preflight passes and no other command is running.
-    func requestClockOut() {
-        AppLogger.info("AutomationController: clockOut requested — running preflight")
-        DispatchQueue.global(qos: .userInitiated).async {
-            let outcome = PreflightRunner.runPreflightOutcome()
-            DispatchQueue.main.async {
-                guard outcome.success else {
-                    if let failure = outcome.failure {
-                        PreflightUIHandler.handleFailure(failure, context: .manualSync)
-                    }
-                    return
-                }
-                guard self.beginCommand(.clockOut) else { return }
-                DispatchQueue.global(qos: .userInitiated).async {
-                    let result = ClockOutCommand().execute()
-                    DispatchQueue.main.async {
-                        self.handleCommandResult(kind: .clockOut, preflightContext: .manualSync, result: result)
-                    }
-                }
-            }
+    private func checked(_ ask: CommandAsk, _ checked: CommandChecks) {
+        // Asked before the latest stop: never queued, as a punch sent now would land with its outcome dropped. Its
+        // read isn't recorded either, as it may be older than the change the stop came with.
+        guard numbering.isCurrent(ask) else { return }
+        if let read = checked.keychainRead { CredentialsManager.shared.record(read) }
+        if let failure = checked.failure {
+            AppLogger.info("Command: ask \(ask.number) stopped by its checks: \(failure)")
+            carryOut(ask.command.response(after: failure), answering: [ask])
+            return
+        }
+        queue.run(ask.command.helperCommand, for: ask) { [weak self] outcome, callers in
+            self?.turnEnded(outcome, heardBy: ask, callers: callers)
+        }
+    }
+
+    /// Every ask's completion hears the turn; only the one whose ask heads the callers carries it out, and only when
+    /// it was asked since the latest stop.
+    private func turnEnded(_ outcome: HelperOutcome, heardBy ask: CommandAsk, callers: [CommandAsk]) {
+        guard ask.isFirst(of: callers), numbering.isCurrent(ask) else { return }
+        AppLogger.info("Command: asks \(callers.map(\.number)) ended: \(outcome)")
+        carryOut(CommandAsk.response(to: callers, after: outcome, calendar: .current), answering: callers)
+    }
+
+    private func carryOut(_ response: CommandResponse, answering callers: [CommandAsk]) {
+        if let reachable = response.siteReachable {
+            PreflightState.shared.setSiteReachable(reachable)
+        }
+        SessionManager.shared.turnEnded(response, answering: callers)
+        replacePendingRetry(with: response.retry)
+        if let notice = response.notice {
+            NoticePrompt.present(notice)
+        }
+    }
+
+    private func replacePendingRetry(with retry: CommandResponse.Retry?) {
+        cancelPendingRetry()
+        guard let retry else { return }
+        let timer = Timer.scheduledTimer(
+            timeInterval: retry.delay, target: self, selector: #selector(runPendingRetry), userInfo: nil, repeats: false
+        )
+        pendingRetry = (retry, timer)
+    }
+
+    private func cancelPendingRetry() {
+        pendingRetry?.timer.invalidate()
+        pendingRetry = nil
+    }
+
+    @objc private func runPendingRetry() {
+        guard let retry = pendingRetry?.retry else { return }
+        pendingRetry = nil
+        ask(retry.command, retriesSoFar: retry.retriesSoFar)
+    }
+
+    private static func log(_ level: HelperLogLevel, _ message: String) {
+        switch level {
+        case .error: AppLogger.error("Queue: \(message)")
+        case .info: AppLogger.info("Queue: \(message)")
+        case .verbose: AppLogger.verbose("Queue: \(message)")
         }
     }
 }
-

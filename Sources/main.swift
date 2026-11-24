@@ -13,12 +13,7 @@ struct JokerOfTimeApp: App {
 }
 
 extension Notification.Name {
-    static let credentialsCleared = Notification.Name("CredentialsCleared")
     static let sessionStateDidChange = Notification.Name("SessionStateDidChange")
-    /// Post when Settings window close is blocked by invalid URL; view should focus URL field and show inline error.
-    static let settingsFocusURLField = Notification.Name("SettingsFocusURLField")
-    /// Post when Settings should open and focus the Node path field (e.g. after dismissing Node not found prompt).
-    static let settingsFocusNodePathField = Notification.Name("SettingsFocusNodePathField")
     /// Post when Settings should open and focus the credentials username field (e.g. after dismissing Login failed prompt).
     static let settingsFocusCredentialsField = Notification.Name("SettingsFocusCredentialsField")
     
@@ -91,18 +86,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             LoginItemManager.shared.setEnabled(AppSettings.shared.runOnLogin)
         }
         NetworkMonitor.shared.start()
-        _ = PreflightState.shared
-        AppLogger.info("Launch: fetching timecard status from King of Time (startup, with backoff, will update session state)")
+        CredentialsManager.shared.load()
+        AppLogger.info("Launch: syncing the timecard (startup)")
         AutomationController.shared.requestResync(source: .startup)
-
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(systemDidWake), name: NSWorkspace.didWakeNotification, object: nil
+        )
         NotificationCenter.default.addObserver(
-            forName: .credentialsCleared,
-            object: nil,
-            queue: .main
-        ) { _ in
-            SessionManager.shared.onCredentialsCleared()
-        }
-        
+            self, selector: #selector(connectivityChanged(_:)), name: NetworkMonitor.connectivityDidChangeNotification,
+            object: nil
+        )
+
         // Screenshot mode: listen for menu, About window, and dialog trigger notifications
         DistributedNotificationCenter.default().addObserver(
             forName: Notification.Name("JokerOfTimeShowScreenshotMenu"),
@@ -136,32 +130,23 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.activate(ignoringOtherApps: true)
             SessionManager.shared.showScreenshotDialog(dialogKind)
         }
-
-        // Background triggers only: use backoff retry (transient failures common). User-initiated (launch, credentials saved, settings close) run once and fail.
-        // Fetch time card when system wakes from sleep (e.g. login-item app after user logs in or machine wakes).
-        NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didWakeNotification,
-            object: nil,
-            queue: .main
-        ) { _ in
-            if CredentialsManager.shared.hasStoredCredentials {
-                AppLogger.info("Launch: wake — fetching timecard status from King of Time (with backoff retry, will update session state)")
-                AutomationController.shared.requestResync(source: .wake)
-            }
-        }
-
-        // When we come back online, sync timecard so icon and state update without user action.
-        NotificationCenter.default.addObserver(
-            forName: NetworkMonitor.connectivityDidChangeNotification,
-            object: nil,
-            queue: .main
-        ) { note in
-            guard note.userInfo?["isConnected"] as? Bool == true else { return }
-            AppLogger.info("Launch: network back online, fetching timecard status from King of Time (with backoff retry, will update session state)")
-            AutomationController.shared.requestResync(source: .network)
-        }
     }
 
+    /// The Mac woke: a sync, its checks deciding whether it can run.
+    @objc private func systemDidWake() {
+        AppLogger.info("Launch: wake, syncing the timecard")
+        AutomationController.shared.requestResync(source: .wake)
+    }
+
+    /// The one observer of the network: the fact is recorded before the sync on its return is asked, so that sync's
+    /// check reads it.
+    @objc private func connectivityChanged(_ note: Notification) {
+        guard let connected = note.userInfo?["isConnected"] as? Bool else { return }
+        PreflightState.shared.setNetworkConnected(connected)
+        guard connected else { return }
+        AppLogger.info("Launch: network back online, syncing the timecard")
+        AutomationController.shared.requestResync(source: .network)
+    }
 
     private func logLocale() {
         guard AppEnvironment.isLocal else { return }
@@ -184,127 +169,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         AppLogger.info("Launch: quit")
-    }
-}
-
-/// Log in (if needed), fetch and parse King of Time timecard, update session state, and show start-work prompt if appropriate. Call only when credentials exist.
-func runTimeCardTask(context: PreflightUIContext = .startup) {
-    AppLogger.info("runTimeCardTask: context=\(context) — fetching timecard status from King of Time (with backoff, will update session state)")
-    BackoffRetryRunner.run(command: ResyncCommand(context: context)) { result in
-        if case .failure(let error) = result, let preflightErr = error as? PreflightFailureError {
-            PreflightUIHandler.handleFailure(preflightErr.failure, context: context)
-        }
-    }
-}
-
-/// Manual sync from the menu: run preflight once (no backoff). On success, refresh timecard;
-/// on failure, route through PreflightUIHandler with `.manualSync`.
-/// Helper for user-initiated automation (clock in/out, sync): run preflight once,
-/// then either execute `action` (on success) or route failure via PreflightUIHandler.
-func runUserAutomationWithPreflight(label: String, action: @escaping () -> Void) {
-    AppLogger.info("runUserAutomationWithPreflight[\(label)]: starting preflight")
-    DispatchQueue.global(qos: .userInitiated).async {
-        let outcome = PreflightRunner.runPreflightOutcome()
-        DispatchQueue.main.async {
-            if outcome.success {
-                AppLogger.info("runUserAutomationWithPreflight[\(label)]: preflight OK, running action")
-                action()
-            } else if let failure = outcome.failure {
-                PreflightUIHandler.handleFailure(failure, context: .manualSync)
-            }
-        }
-    }
-}
-
-/// Wraps `PreflightFailure` so it can be returned from `RetryableCommand.execute()` and passed to the retry completion.
-struct PreflightFailureError: Error {
-    let failure: PreflightFailure
-    
-    /// Whether this failure is transient and should be retried.
-    var isTransient: Bool {
-        failure.isTransient
-    }
-}
-
-/// Command for resync contexts (startup, auto-resync, manual sync): run preflight with
-/// backoff then (on success) run automation + session handling.
-struct ResyncCommand: RetryableCommand {
-    let context: PreflightUIContext
-
-    func execute() -> Result<Void, Error> {
-        let outcome = PreflightRunner.runPreflightOutcome()
-        guard outcome.success else {
-            if let f = outcome.failure {
-                let error = PreflightFailureError(failure: f)
-                return .failure(error)
-            }
-            return .failure(PreflightFailureError(failure: PreflightFailure(reasonKey: "preflight.unknown", iconName: "exclamationmark.triangle", kind: .unknown, isTransient: false)))
-        }
-        AppLogger.info("ResyncCommand: context=\(context) — fetching timecard status from King of Time and updating session state")
-        AutomationInvoker.shared.runAppStartLog()
-        SessionManager.shared.handleLaunch()
-        return .success(())
-    }
-}
-
-/// Command for user-initiated Clock In. Performs clock-in via AutomationInvoker and routes
-/// success/failure through SessionManager helpers. Preflight is run by AutomationController
-/// before this command executes.
-struct ClockInCommand: RetryableCommand {
-    func execute() -> Result<Void, Error> {
-        let session = SessionManager.shared
-        session.objectWillChange.send()
-        session.isAutomationRunning = true
-        let (ok, output) = AutomationInvoker.shared.runClockSync(action: .clockIn)
-        session.isAutomationRunning = false
-        if ok {
-            session.onClockInAutomationSucceeded()
-            return .success(())
-        } else {
-            session.onClockInAutomationFailed(output: output)
-            let error = NSError(domain: "ClockInCommand", code: -1, userInfo: [
-                NSLocalizedDescriptionKey: output
-            ])
-            return .failure(error)
-        }
-    }
-}
-
-/// Command for user-initiated Clock Out. Performs clock-out via AutomationInvoker and routes
-/// success/failure through SessionManager helpers. Preflight is run by AutomationController
-/// before this command executes.
-struct ClockOutCommand: RetryableCommand {
-    func execute() -> Result<Void, Error> {
-        let session = SessionManager.shared
-        session.objectWillChange.send()
-        session.isAutomationRunning = true
-        let (ok, output) = AutomationInvoker.shared.runClockSync(action: .clockOut)
-        session.isAutomationRunning = false
-        if ok {
-            session.onClockOutAutomationSucceeded()
-            return .success(())
-        } else {
-            session.onClockOutAutomationFailed(output: output)
-            let error = NSError(domain: "ClockOutCommand", code: -1, userInfo: [
-                NSLocalizedDescriptionKey: output
-            ])
-            return .failure(error)
-        }
-    }
-}
-
-private var isBackgroundResyncInProgress = false
-
-/// Run timecard sync with backoff retry. If a background resync is already in progress, skip and do not call completion.
-func runBackgroundResync(source: String, completion: @escaping (Result<Void, Error>) -> Void) {
-    if isBackgroundResyncInProgress {
-        AppLogger.info("Background resync already in progress, skipping (\(source))")
-        return
-    }
-    isBackgroundResyncInProgress = true
-    BackoffRetryRunner.run(command: ResyncCommand(context: .autoResync)) { result in
-        isBackgroundResyncInProgress = false
-        completion(result)
+        AutomationController.shared.stop()
     }
 }
 

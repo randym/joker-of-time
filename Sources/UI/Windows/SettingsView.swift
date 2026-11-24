@@ -6,10 +6,6 @@ struct SettingsView: View {
     @ObservedObject private var credentials = CredentialsManager.shared
     @State private var credentialsUsername: String = ""
     @State private var credentialsPassword: String = ""
-    @State private var kotURLText: String = ""
-    @FocusState private var urlFieldFocused: Bool
-    @State private var nodePathText: String = ""
-    @FocusState private var nodePathFieldFocused: Bool
     @FocusState private var credentialsUsernameFocused: Bool
 
     private var workdayHoursBinding: Binding<Double> {
@@ -20,7 +16,7 @@ struct SettingsView: View {
                 let rounded = (clamped * 2).rounded() / 2
                 settings.workdayHours = rounded
                 settings.save()
-                SessionManager.shared.rescheduleTimersIfClockedIn()
+                SessionManager.shared.workdayChanged()
             }
         )
     }
@@ -115,9 +111,7 @@ struct SettingsView: View {
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .onAppear {
-                                if let creds = CredentialsManager.shared.loadCredentials() {
-                                    credentialsUsername = creds.username
-                                }
+                                credentialsUsername = credentials.username
                                 credentialsPassword = ""
                                 SettingsWindowController.shared.setCurrentCredentials(username: credentialsUsername, password: credentialsPassword)
                             }
@@ -167,42 +161,6 @@ struct SettingsView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
 
                         if AppEnvironment.isLocal {
-                            GroupBox(L10n.string("settings.kot")) {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text(L10n.string("settings.url"))
-                                        .font(.subheadline)
-                                    TextField(L10n.string("settings.url"), text: $kotURLText)
-                                        .textFieldStyle(.roundedBorder)
-                                        .focused($urlFieldFocused)
-                                        .onChange(of: kotURLText) { newValue in
-                                            SettingsWindowController.shared.setCurrentURLString(newValue)
-                                            settings.kotBaseURL = newValue
-                                            settings.save()
-                                        }
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .id("urlSection")
-
-                            GroupBox(L10n.string("settings.node")) {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text(L10n.string("settings.node_path"))
-                                        .font(.subheadline)
-                                    TextField(L10n.string("settings.node_path"), text: $nodePathText)
-                                        .textFieldStyle(.roundedBorder)
-                                        .focused($nodePathFieldFocused)
-                                        .onChange(of: nodePathText) { newValue in
-                                            settings.nodePath = newValue
-                                            settings.save()
-                                            _ = AutomationInvoker.shared.performStartupNodeCheck()
-                                        }
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .id("nodePathSection")
-
                             GroupBox(L10n.string("settings.diagnostics")) {
                                 Picker(L10n.string("settings.log_level"), selection: Binding(
                                     get: { settings.logLevel },
@@ -223,10 +181,6 @@ struct SettingsView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 16)
-                    .onReceive(NotificationCenter.default.publisher(for: .settingsFocusNodePathField)) { _ in
-                        nodePathFieldFocused = true
-                        withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo("nodePathSection") }
-                    }
                     .onReceive(NotificationCenter.default.publisher(for: .settingsFocusCredentialsField)) { _ in
                         credentialsUsernameFocused = true
                         withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo("credentialsSection") }
@@ -240,9 +194,6 @@ struct SettingsView: View {
                 Spacer()
                 Button(L10n.string("settings.close")) {
                     AppLogger.info("User: Settings Close tapped")
-                    if AppEnvironment.isLocal {
-                        SettingsWindowController.shared.setCurrentURLString(kotURLText)
-                    }
                     NSApplication.shared.keyWindow?.close()
                 }
                 .keyboardShortcut(.cancelAction)
@@ -251,22 +202,6 @@ struct SettingsView: View {
             }
         }
         .frame(minWidth: 480, minHeight: 380)
-        .onAppear {
-            if let creds = CredentialsManager.shared.loadCredentials() {
-                credentialsUsername = creds.username
-            }
-            credentialsPassword = ""
-            SettingsWindowController.shared.setCurrentCredentials(username: credentialsUsername, password: credentialsPassword)
-            if AppEnvironment.isLocal {
-                kotURLText = settings.kotBaseURL
-                SettingsWindowController.shared.setCurrentURLString(settings.kotBaseURL)
-                nodePathText = settings.nodePath.isEmpty ? (AutomationInvoker.shared.resolvedNodePath ?? "") : settings.nodePath
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .settingsFocusURLField)) { _ in
-            guard AppEnvironment.isLocal else { return }
-            urlFieldFocused = true
-        }
     }
 }
 

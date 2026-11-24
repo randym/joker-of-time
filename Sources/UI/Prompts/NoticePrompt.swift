@@ -1,0 +1,17 @@
+import AppCore
+
+/// The one place a command's notice becomes its prompt.
+enum NoticePrompt {
+    static func present(_ notice: Notice) {
+        switch notice {
+        case .alreadyClockedIn: AlreadyClockedIn.present()
+        case .notClockedIn: NotClockedIn.present()
+        case .alreadyClockedOut: AlreadyClockedOut.present()
+        case .loginFailed: LoginFailed.present()
+        case .credentialsRequired: CredentialsRequired.present()
+        case .cannotReachSite: CannotReachSite.present()
+        case .networkOffline: NetworkOffline.present()
+        case .somethingWentWrong, .punchUnconfirmed: SomethingWentWrong.present()
+        }
+    }
+}
