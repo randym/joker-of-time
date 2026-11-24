@@ -1,0 +1,151 @@
+import Foundation
+
+/// The one way to the site: a request sent and its answer read, on a URLSession of its own (cookies in memory, taken
+/// from every host the flow crosses, nothing cached), ended with it. Nothing is sent, a redirect's target included, to
+/// an address the site's rule refuses. A transport error and a status of 400 or more come back as a SiteFailure, an
+/// answer as text.
+final class SiteConnection {
+    /// An answer: where it came from, after any redirect, and its body decoded.
+    struct Answer {
+        let url: URL
+        let text: String
+    }
+
+    /// What Safari sends with each request, asking for pages in English: the session-expired dialog is read in English.
+    private static let browserHeaders = [
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) "
+            + "Version/18.1 Safari/605.1.15",
+        "Accept-Language": "en-US,en;q=0.9",
+    ]
+
+    /// The bytes a browser sends of a form's names and values as they are; a space is sent as `+`, any other as %XX.
+    private static let sentAsIs = Set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789*-._".utf8)
+
+    private let site: SiteAddresses
+    private let session: URLSession
+
+    /// - Parameter bound: each request's longest run, its redirects included.
+    init(site: SiteAddresses, bound: TimeInterval) {
+        self.site = site
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpCookieAcceptPolicy = .always
+        configuration.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        configuration.urlCache = nil
+        configuration.timeoutIntervalForResource = bound
+        session = URLSession(configuration: configuration)
+    }
+
+    deinit {
+        session.invalidateAndCancel()
+    }
+
+    func get(_ url: URL, headers: [String: String] = [:]) async throws -> Answer {
+        try await send(URLRequest(url: url), headers: headers)
+    }
+
+    /// Posts the fields form-encoded, as a browser posts a form.
+    func post(_ fields: [FormField], to url: URL, headers: [String: String] = [:]) async throws -> Answer {
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.httpBody = Data(fields.map { "\(Self.encoded($0.name))=\(Self.encoded($0.value))" }.joined(separator: "&").utf8)
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        return try await send(request, headers: headers)
+    }
+
+    private func send(_ request: URLRequest, headers: [String: String]) async throws -> Answer {
+        guard let url = request.url, site.allows(url) else { throw SiteFailure.insecureURL }
+        // The queue cancels a command's Task at its deadline, and nothing more may be sent for it: whether URLSession
+        // refuses to start a request on a cancelled Task is not documented.
+        if Task.isCancelled { throw SiteFailure.unreachable(neverLeft: true) }
+        var request = request
+        for (name, value) in Self.browserHeaders.merging(headers, uniquingKeysWith: { $1 }) {
+            request.setValue(value, forHTTPHeaderField: name)
+        }
+        let redirects = RedirectGuard(site: site)
+        let (body, response): (Data, URLResponse)
+        do {
+            (body, response) = try await session.data(for: request, delegate: redirects)
+        } catch {
+            throw Self.failure(for: error)
+        }
+        if redirects.refusedOne { throw SiteFailure.insecureURL }
+        guard let answer = response as? HTTPURLResponse else { throw SiteFailure.unexpectedAnswer }
+        try Self.check(answer.statusCode)
+        guard let text = String(data: body, encoding: Self.encoding(named: answer.textEncodingName)) else {
+            throw SiteFailure.unexpectedAnswer
+        }
+        return Answer(url: answer.url ?? url, text: text)
+    }
+
+    /// A transport error as a failure: a timeout, or no answer, which never left only when the request provably wasn't
+    /// sent (no host, no connection, offline, a TLS failure). In doubt, it may have left.
+    private static func failure(for error: Error) -> SiteFailure {
+        guard let error = error as? URLError else { return .unreachable(neverLeft: false) }
+        switch error.code {
+        case .timedOut:
+            return .timedOut
+        case .cannotFindHost, .dnsLookupFailed, .cannotConnectToHost, .notConnectedToInternet, .secureConnectionFailed,
+             .serverCertificateHasBadDate, .serverCertificateUntrusted, .serverCertificateHasUnknownRoot,
+             .serverCertificateNotYetValid, .clientCertificateRejected, .clientCertificateRequired:
+            return .unreachable(neverLeft: true)
+        default:
+            return .unreachable(neverLeft: false)
+        }
+    }
+
+    /// 404 and 410 are not found (the address is wrong or gone), any other status of 400 or more the site failing.
+    private static func check(_ status: Int) throws {
+        guard status >= 400 else { return }
+        throw status == 404 || status == 410 ? SiteFailure.notFound : SiteFailure.serverError
+    }
+
+    /// The charset the answer names, utf-8 when it names none or one the platform doesn't know.
+    private static func encoding(named name: String?) -> String.Encoding {
+        guard let name = name else { return .utf8 }
+        let encoding = CFStringConvertIANACharSetNameToEncoding(name as CFString)
+        guard encoding != kCFStringEncodingInvalidId else { return .utf8 }
+        return String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(encoding))
+    }
+
+    private static func encoded(_ text: String) -> String {
+        text.utf8.map { byte in
+            if sentAsIs.contains(byte) { return String(UnicodeScalar(byte)) }
+            return byte == UInt8(ascii: " ") ? "+" : String(format: "%%%02X", byte)
+        }.joined()
+    }
+}
+
+/// Follows a redirect only to an address the site's rule allows: a 307 carries the request on, the password with it.
+private final class RedirectGuard: NSObject, URLSessionTaskDelegate {
+    private let site: SiteAddresses
+    private let lock = NSLock()
+    private var refused = false
+
+    init(site: SiteAddresses) {
+        self.site = site
+    }
+
+    /// Whether it refused one, its request's answer then being the redirect itself.
+    var refusedOne: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return refused
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        guard let target = request.url, site.allows(target) else {
+            lock.lock()
+            refused = true
+            lock.unlock()
+            completionHandler(nil)
+            return
+        }
+        completionHandler(request)
+    }
+}

@@ -82,13 +82,14 @@ struct HTMLElement {
     }
 }
 
+/// A name and a value, as a form sends them.
+struct FormField: Equatable {
+    let name: String
+    let value: String
+}
+
 /// A form, and what a browser sends when it is submitted.
 struct HTMLForm {
-    struct Field: Equatable {
-        let name: String
-        let value: String
-    }
-
     /// Its action resolved against the page's address, which it is when the form names none.
     let action: URL
     /// POST when the form says so, else GET.
@@ -112,17 +113,17 @@ struct HTMLForm {
     /// What a browser sends when the first submit button of this name submits the form, after the values given were
     /// typed into the fields of those names: every named control in the form's order but the disabled, the unchecked
     /// boxes and every other button.
-    func submission(by submitter: String, typing typed: [String: String] = [:]) -> [Field] {
+    func submission(by submitter: String, typing typed: [String: String] = [:]) -> [FormField] {
         let pressed = controls.first { HTMLForm.isSubmitButton($0) && $0.attribute("name") == submitter }
-        return controls.flatMap { control -> [Field] in
+        return controls.flatMap { control -> [FormField] in
             guard let name = control.attribute("name"), !name.isEmpty, control.attribute("disabled") == nil else {
                 return []
             }
             if HTMLForm.isButton(control) {
                 let isPressed = pressed.map { control.isSame(as: $0) } ?? false
-                return isPressed ? [Field(name: name, value: control.attribute("value") ?? "")] : []
+                return isPressed ? [FormField(name: name, value: control.attribute("value") ?? "")] : []
             }
-            return HTMLForm.values(of: control, typed: typed[name]).map { Field(name: name, value: $0) }
+            return HTMLForm.values(of: control, typed: typed[name]).map { FormField(name: name, value: $0) }
         }
     }
 
