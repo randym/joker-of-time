@@ -165,28 +165,55 @@ public final class HelperQueue {
         }
     }
 
-    /// Writes the request to the helper taking requests, starting one when none is, and arms its deadline.
+    /// Sends the request to the helper taking requests, starting one when none is.
     private func send(_ name: HelperRequestName, credentials: HelperCredentials?, for current: HelperTurn) -> [() -> Void] {
         dispatchPrecondition(condition: .onQueue(queue))
-        guard let target = helper ?? startHelper() else {
-            return act(on: current.helperCouldNotStart(), for: current)
-        }
         requestCount += 1
         let id = "\(name.rawValue)-\(requestCount)"
+        log(.info, "sending \(id)")
+        let line = HelperRequest(id: id, name: name, credentials: credentials).line()
+        return write(line, id: id, name: name, for: current, isRetry: false)
+    }
+
+    /// Writes the request's line and arms its deadline. A write fails only when the helper is already gone, so the
+    /// request never reached it: it is written once more, to a fresh helper.
+    private func write(_ line: Data, id: String, name: HelperRequestName, for current: HelperTurn, isRetry: Bool) -> [() -> Void] {
+        dispatchPrecondition(condition: .onQueue(queue))
+        guard let target = helperTakingRequests() else {
+            return act(on: current.helperCouldNotStart(), for: current)
+        }
         let deadline = DispatchWorkItem { [weak self, weak target] in
             guard let self = self, let target = target else { return }
             self.deadlinePassed(id, at: target)
         }
         inFlight = InFlight(id: id, name: name, helper: target, deadline: deadline)
         queue.asyncAfter(deadline: .now() + timings.deadline(for: name), execute: deadline)
-        log(.info, "sending \(id)")
         do {
-            try target.write(HelperRequest(id: id, name: name, credentials: credentials).line())
+            try target.write(line)
+            return []
         } catch {
-            log(.error, "could not send \(id), so the helper is ended: \(error.localizedDescription)")
-            return endHelper(target)
+            guard !isRetry else {
+                log(.error, "could not send \(id), so the helper is ended: \(error.localizedDescription)")
+                return endHelper(target)
+            }
+            log(.error, "could not send \(id), the helper being gone, so it goes to a fresh one: \(error.localizedDescription)")
+            deadline.cancel()
+            inFlight = nil
+            drop(target)
+            return write(line, id: id, name: name, for: current, isRetry: true)
         }
-        return []
+    }
+
+    /// The helper that takes the next request, started when none is running. One that died while idle can still be the
+    /// current helper here, its exit queued behind this command: it is dropped.
+    private func helperTakingRequests() -> HelperProcess? {
+        dispatchPrecondition(condition: .onQueue(queue))
+        if let current = helper {
+            if current.isRunning { return current }
+            log(.info, "the helper (pid \(current.pid)) is gone, so a fresh one is started")
+            drop(current)
+        }
+        return startHelper()
     }
 
     private func startHelper() -> HelperProcess? {
@@ -270,10 +297,16 @@ public final class HelperQueue {
     /// Stops reading it and ends it. A turn it had in flight settles on its exit, at once if it has already exited.
     private func endHelper(_ ending: HelperProcess) -> [() -> Void] {
         dispatchPrecondition(condition: .onQueue(queue))
-        if helper === ending { helper = nil }
-        ending.end(killAfter: timings.browserClose)
+        drop(ending)
         guard !ending.isRunning, let request = inFlight, request.helper === ending else { return [] }
         return settleHelperEnded()
+    }
+
+    /// Stops reading the helper, and ends it if it is still running.
+    private func drop(_ dropped: HelperProcess) {
+        dispatchPrecondition(condition: .onQueue(queue))
+        if helper === dropped { helper = nil }
+        dropped.end(killAfter: timings.browserClose)
     }
 
     /// A stopped helper with nothing left to answer closes its browser and exits by itself, in a time the contract
