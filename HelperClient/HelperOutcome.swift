@@ -5,11 +5,12 @@ public enum HelperOutcome: Equatable {
     /// Done; the timecard the driver read, when it read one.
     case success(Timecard?)
     /// The site's answer as an error code, with the timecard read on the way. `authenticationRequired` reaches a caller
-    /// only when the site asks for a sign-in again after the turn's own: an earlier ask is answered by signing in.
+    /// as the turn's own sign-in's answer, or when the site asks for a sign-in again after it; an ask before the turn's
+    /// sign-in is answered by signing in.
     case failed(HelperErrorCode, Timecard?)
-    /// Punched, and the sync after it didn't show the punch: it may or may not have landed. Carries the timecard the
-    /// punch's own answer read after the punch, when it read one, and that sync's own outcome: what it read, or why it
-    /// failed.
+    /// Punched, and the sync after it didn't show the punch, or a stop cancelled that sync before it ran: the punch may
+    /// or may not have landed. Carries the timecard the punch's own answer read after the punch, when it read one, and
+    /// that sync's own outcome: what it read, why it failed, or cancelled.
     indirect case punchUnconfirmed(Timecard?, followUpSync: HelperOutcome)
     /// No credentials are stored, so nothing was sent.
     case credentialsRequired

@@ -1,8 +1,8 @@
 import XCTest
 @testable import HelperClient
 
-/// stop() (requirement 3): waiting commands are cancelled, the command in flight is answered and sends nothing more,
-/// and the next command goes to a new driver.
+/// stop(): waiting commands are cancelled, the command in flight runs on to its answer on the dropped driver and
+/// nothing is sent for it after that, and the next command goes to a new driver.
 final class StopTests: FakeDriverTestCase {
     /// Waiting commands are cancelled at once, before the in-flight one is answered; that answer is delivered as it is,
     /// and the next command goes to a new driver, which signs in. Sent on the old driver after a change of account, it

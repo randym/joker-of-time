@@ -10,8 +10,8 @@ public enum HelperCommand: String, Equatable {
     case clockOut = "clock-out"
 }
 
-/// The account the queue signs in with, and the browser id a punch sends, from the caller's store. Given to the driver
-/// with each request of a turn, and kept by neither.
+/// The account the queue signs in with, and the browser id a punch sends, from the caller's store. Held by the turn
+/// until it ends, and given to the driver with each of its requests; the driver keeps none of them.
 public struct HelperCredentials {
     public let login: String
     public let password: String

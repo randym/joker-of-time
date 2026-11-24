@@ -34,7 +34,7 @@ struct HelperTurn<Caller> {
     }
 
     private enum Stage {
-        case waiting
+        case notStarted
         case loadingCredentials
         case signingIn(HelperCredentials)
         case sendingCommand(HelperCredentials)
@@ -44,14 +44,12 @@ struct HelperTurn<Caller> {
     let command: HelperCommand
     var asks: [Ask]
     let followingUp: FollowedPunch?
-    /// A sync owed after a deadline has been put ahead of this command, which runs next whatever that sync's outcome.
-    var precededBySync = false
-    private var stage = Stage.waiting
+    private var stage = Stage.notStarted
     private var stopped = false
     /// The session was signed out when the turn started, so a sign-in goes before the command.
     private var signsInFirst = false
     /// This turn has signed in: asked to sign in again after that, it ends.
-    private var signedIn = false
+    private var signedInThisTurn = false
     /// What a punch_unconfirmed answer read after the punch, for the sync that follows it up.
     private var readAfterPunch: Timecard?
 
@@ -96,14 +94,14 @@ struct HelperTurn<Caller> {
         case .sendingCommand(let credentials):
             if !stopped { session.commandAnswered(answer) }
             return commandAnswered(answer, with: credentials)
-        case .waiting, .loadingCredentials:
+        case .notStarted, .loadingCredentials:
             preconditionFailure("the queue takes an answer only for the request in flight, which only a sign-in or a command is")
         }
     }
 
     /// stop() caught this turn. The request in flight is still answered, and nothing more is sent: the stop dropped
-    /// that driver, and a new one after a change of account may be another account. While credentials load, between
-    /// two requests, it ends now.
+    /// that driver, and a new one after a change of account may be another account. While its credentials load, before
+    /// any request, it ends now.
     mutating func stop() -> Next? {
         stopped = true
         guard case .loadingCredentials = stage else { return nil }
@@ -151,7 +149,7 @@ struct HelperTurn<Caller> {
         if stopped { return cancelled() }
         switch answer {
         case .ok:
-            signedIn = true
+            signedInThisTurn = true
             return sendCommand(with: credentials)
         case .failed(let code, let timecard):
             return .end(.failed(code, timecard), owesSync: false)
@@ -169,7 +167,7 @@ struct HelperTurn<Caller> {
             if stopped { return cancelled() }
             // Asked again after this turn's own sign-in: the site's fault, not a sign-in to retry, which would sign in
             // for ever. A turn's driver can't change before it ends, so one sign-in is all it can need.
-            if signedIn { return .end(.failed(.authenticationRequired, timecard), owesSync: false) }
+            if signedInThisTurn { return .end(.failed(.authenticationRequired, timecard), owesSync: false) }
             return signIn(with: credentials)
         case .failed(.punchUnconfirmed, let timecard):
             if stopped { return .end(.punchUnconfirmed(timecard, followUpSync: .cancelled), owesSync: true) }
@@ -180,7 +178,7 @@ struct HelperTurn<Caller> {
         }
     }
 
-    /// Nothing was punched. A follow-up sync that ends before reading the timecard leaves its punch unknown, so a sync
+    /// Nothing was punched. A follow-up sync cancelled before it read the timecard leaves its punch unknown, so a sync
     /// is owed.
     private func cancelled() -> Next {
         .end(.cancelled, owesSync: followingUp != nil)

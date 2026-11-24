@@ -12,8 +12,9 @@ public enum HelperLogLevel {
 ///
 /// All its state lives on one serial queue, and nothing on that queue waits: an answer, a deadline and the caller's
 /// credentials each arrive as an event naming the request or turn it is about, and one no longer current is dropped.
-/// The decisions are each turn's (HelperTurn) and the session's (SiteSession); this class does what they say. That
-/// queue, not the compiler, is what makes it safe to share, hence unchecked.
+/// The decisions are each turn's (HelperTurn) and the session's (SiteSession), but for the queue's own: which waiting
+/// sync a sync joins, where a sync owed goes, and what pays it. That queue, not the compiler, is what makes it safe to
+/// share, hence unchecked.
 public final class HelperQueue<Caller>: @unchecked Sendable {
     private typealias Turn = HelperTurn<Caller>
 
@@ -24,7 +25,7 @@ public final class HelperQueue<Caller>: @unchecked Sendable {
         let deadline: DispatchWorkItem
     }
 
-    private let queue = DispatchQueue(label: "HelperClient.HelperQueue")
+    private let stateQueue = DispatchQueue(label: "HelperClient.HelperQueue")
     private let makeDriver: () -> SiteDriver
     private let credentials: () -> HelperCredentials?
     private let timings: HelperTimings
@@ -40,6 +41,9 @@ public final class HelperQueue<Caller>: @unchecked Sendable {
     private var session = SiteSession.signedOut
     /// Set when what the driver did is unknown; a sync goes before the next command until one is answered.
     private var syncOwed = false
+    /// The turn a sync owed was last put before: it runs next whatever that sync's outcome, and isn't put after
+    /// another.
+    private var turnAfterOwedSync: Int?
     private var requestCount = 0
     private var turnCount = 0
 
@@ -69,18 +73,19 @@ public final class HelperQueue<Caller>: @unchecked Sendable {
         _ command: HelperCommand, for caller: Caller, completion: @escaping (HelperOutcome, _ callers: [Caller]) -> Void
     ) {
         let ask = Turn.Ask(caller: caller, completion: completion)
-        queue.async { self.enqueue(command, ask) }
+        stateQueue.async { self.enqueue(command, ask) }
     }
 
-    /// Answers every waiting command cancelled and drops the driver: the command in flight is still answered and sends
-    /// nothing more, and the next command goes to a new driver, which signs in. It lifts a refusal of the credentials:
-    /// after they are saved or cleared, and before a quit.
+    /// Answers every waiting command cancelled and drops the driver: the command in flight runs on to its answer on the
+    /// dropped driver, its own steps not cut short (a punch's included), and nothing is sent for it after that; the next
+    /// command goes to a new driver, which signs in. It lifts a refusal of the credentials: after they are saved or
+    /// cleared, and before a quit.
     public func stop() {
-        queue.async { self.stopOnQueue() }
+        stateQueue.async { self.stopOnQueue() }
     }
 
     private func enqueue(_ command: HelperCommand, _ ask: Turn.Ask) {
-        dispatchPrecondition(condition: .onQueue(queue))
+        dispatchPrecondition(condition: .onQueue(stateQueue))
         // Only the last waiting turn is joined: behind any other command, a joining caller would hear a timecard read
         // before a command it queued behind.
         if command == .sync, waiting.last?.command == .sync {
@@ -93,7 +98,7 @@ public final class HelperQueue<Caller>: @unchecked Sendable {
     }
 
     private func stopOnQueue() {
-        dispatchPrecondition(condition: .onQueue(queue))
+        dispatchPrecondition(condition: .onQueue(stateQueue))
         var calls: [() -> Void] = []
         for cancelled in waiting {
             calls += cancelled.calls(for: .cancelled)
@@ -103,21 +108,17 @@ public final class HelperQueue<Caller>: @unchecked Sendable {
         if driver != nil { log(.info, "stopped: the next command goes to a new driver") }
         driver = nil
         session.reset()
-        if var current = turn {
-            let next = current.stop()
-            turn = current
-            if let next = next { calls += act(on: next, for: current) }
-        }
+        calls += advanceTurn { $0.stop() }
         deliver(calls)
     }
 
     /// Starts the turn at the head of the queue when none is being carried, a sync owed going first.
     private func startNextTurn() -> [() -> Void] {
-        dispatchPrecondition(condition: .onQueue(queue))
+        dispatchPrecondition(condition: .onQueue(stateQueue))
         guard turn == nil else { return [] }
         guard !waiting.isEmpty else { return [reported(.running(nil))] }
-        if syncOwed, waiting[0].command != .sync, !waiting[0].precededBySync {
-            waiting[0].precededBySync = true
+        if syncOwed, waiting[0].command != .sync, turnAfterOwedSync != waiting[0].number {
+            turnAfterOwedSync = waiting[0].number
             turnCount += 1
             waiting.insert(Turn(number: turnCount, command: .sync, asks: []), at: 0)
         }
@@ -127,9 +128,21 @@ public final class HelperQueue<Caller>: @unchecked Sendable {
         return [reported(.running(next.command))] + act(on: step, for: next)
     }
 
-    /// Does what the turn decided.
+    /// The current turn's step, and what it decided done: the turn is a value, so the step's changes are written back
+    /// before anything acts on them.
+    private func advanceTurn(_ step: (inout Turn) -> Turn.Next?) -> [() -> Void] {
+        dispatchPrecondition(condition: .onQueue(stateQueue))
+        guard var current = turn else { return [] }
+        let next = step(&current)
+        turn = current
+        guard let next = next else { return [] }
+        return act(on: next, for: current)
+    }
+
+    /// Does what the turn decided: a request sent, the credentials asked for, or the next turn started, now; the calls
+    /// it makes on main returned, for one hop.
     private func act(on next: Turn.Next, for current: Turn) -> [() -> Void] {
-        dispatchPrecondition(condition: .onQueue(queue))
+        dispatchPrecondition(condition: .onQueue(stateQueue))
         switch next {
         case .loadCredentials:
             loadCredentials(forTurn: current.number)
@@ -154,7 +167,7 @@ public final class HelperQueue<Caller>: @unchecked Sendable {
 
     /// Sends the request to the current driver, making one when there is none, and arms its deadline.
     private func send(_ name: HelperRequestName, credentials: HelperCredentials) {
-        dispatchPrecondition(condition: .onQueue(queue))
+        dispatchPrecondition(condition: .onQueue(stateQueue))
         requestCount += 1
         let id = "\(name.rawValue)-\(requestCount)"
         log(.info, "sending \(id)")
@@ -163,15 +176,15 @@ public final class HelperQueue<Caller>: @unchecked Sendable {
         let task = Task { [weak self] in
             let answer = await target.answer(name, with: credentials)
             guard let self = self else { return }
-            self.queue.async { self.answered(answer, to: id) }
+            self.stateQueue.async { self.answered(answer, to: id) }
         }
         let deadline = DispatchWorkItem { [weak self] in self?.deadlinePassed(id) }
         inFlight = InFlight(id: id, name: name, task: task, deadline: deadline)
-        queue.asyncAfter(deadline: .now() + timings.deadline(for: name), execute: deadline)
+        stateQueue.asyncAfter(deadline: .now() + timings.deadline(for: name), execute: deadline)
     }
 
     private func currentDriver() -> SiteDriver {
-        dispatchPrecondition(condition: .onQueue(queue))
+        dispatchPrecondition(condition: .onQueue(stateQueue))
         if let driver = driver { return driver }
         log(.info, "a new driver, signed out")
         let made = makeDriver()
@@ -180,7 +193,7 @@ public final class HelperQueue<Caller>: @unchecked Sendable {
     }
 
     private func answered(_ answer: HelperAnswer, to id: String) {
-        dispatchPrecondition(condition: .onQueue(queue))
+        dispatchPrecondition(condition: .onQueue(stateQueue))
         // A driver discarded at its deadline still answers, its cancelled request ending: taken, that answer would be
         // read as the answer to the request now in flight.
         guard let request = inFlight, request.id == id else {
@@ -190,18 +203,17 @@ public final class HelperQueue<Caller>: @unchecked Sendable {
         request.deadline.cancel()
         inFlight = nil
         log(.info, "\(id): \(describe(answer))")
-        // Any answer to a sync pays a sync owed: the driver reads the timecard itself before any punch.
+        // Any answer to a sync pays a sync owed, a failed one too: still owed, it would go before every command while
+        // the site stays down. No punch relies on it: the driver reads the timecard before any punch, and refuses one
+        // already there.
         if request.name == .sync { syncOwed = false }
-        guard var current = turn else { return }
-        let next = current.answered(answer, session: &session)
-        turn = current
-        deliver(act(on: next, for: current))
+        deliver(advanceTurn { $0.answered(answer, session: &session) })
     }
 
     /// No answer in time: the driver is discarded with its session, and its request, maybe carried out, is cancelled.
     /// Nothing more is sent on it, so the turn settles now, and the sync owed goes to a new driver.
     private func deadlinePassed(_ id: String) {
-        dispatchPrecondition(condition: .onQueue(queue))
+        dispatchPrecondition(condition: .onQueue(stateQueue))
         guard let request = inFlight, request.id == id else { return }
         log(.error, "no answer to \(id) in \(timings.deadline(for: request.name)) s, so its driver is discarded")
         request.task.cancel()
@@ -213,21 +225,19 @@ public final class HelperQueue<Caller>: @unchecked Sendable {
     }
 
     private func loadCredentials(forTurn number: Int) {
-        dispatchPrecondition(condition: .onQueue(queue))
+        dispatchPrecondition(condition: .onQueue(stateQueue))
         let provider = credentials
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let loaded = provider()
             guard let self = self else { return }
-            self.queue.async { self.credentialsLoaded(loaded, forTurn: number) }
+            self.stateQueue.async { self.credentialsLoaded(loaded, forTurn: number) }
         }
     }
 
     private func credentialsLoaded(_ loaded: HelperCredentials?, forTurn number: Int) {
-        dispatchPrecondition(condition: .onQueue(queue))
-        guard var current = turn, current.number == number else { return }
-        let next = current.credentialsLoaded(loaded)
-        turn = current
-        deliver(act(on: next, for: current))
+        dispatchPrecondition(condition: .onQueue(stateQueue))
+        guard turn?.number == number else { return }
+        deliver(advanceTurn { $0.credentialsLoaded(loaded) })
     }
 
     /// One hop to main for everything an event produced, in order.
