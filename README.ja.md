@@ -102,9 +102,8 @@ Webベースのタイムカードに出勤・退勤を打刻する作業は、
 
 ## インストール
 
-- **macOS Tahoe** と **Node.js 24.11.0** で動作確認済み
-- 自動化ヘルパーの実行に Node が必要です
-- 他のOSやNodeバージョンでも動く可能性はありますが未検証です
+- **macOS Tahoe** で動作確認済み
+- 他の macOS バージョンでも動く可能性はありますが未検証です
 
 [Releases](https://github.com/randym/joker-of-time/releases) から **DMG** をダウンロードし、
 

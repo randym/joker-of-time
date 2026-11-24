@@ -88,9 +88,8 @@ King of Time’s [terms of use](https://www.kingoftime.jp/kot_contract/) (and yo
 
 ## Installation
 
-- Built and tested on **macOS Tahoe** with **Node.js 24.11.0**
-- Node is required; the app uses it to run the automation helper
-- Other OS or Node versions may work, but haven’t been tested
+- Built and tested on **macOS Tahoe**
+- Other macOS versions may work, but haven’t been tested
 
 Install from the **DMG** in  
 [Releases](https://github.com/randym/joker-of-time/releases):
@@ -140,7 +139,7 @@ From the menu you can:
 - **Settings**  
   Credentials, work hours, launch at login.
 - **About**  
-  Version, status, and Node version.
+  Version and status.
 
 Nothing fancy. Just the things you actually need.
 
