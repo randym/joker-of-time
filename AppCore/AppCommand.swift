@@ -3,7 +3,7 @@ import HelperClient
 
 /// What brought a sync about. The background ones (startup, wake, the network's return, Settings closing) are retried
 /// on a transient answer and may offer Start Work; the user's own Sync and the sync before a stop-work prompt are not.
-public enum SyncSource: Equatable, CaseIterable {
+public enum SyncSource: Equatable, CaseIterable, Sendable {
     case startup
     case wake
     case network
@@ -20,7 +20,7 @@ public enum SyncSource: Equatable, CaseIterable {
 }
 
 /// A command the app runs: a sync and why, or a punch.
-public enum AppCommand: Equatable {
+public enum AppCommand: Equatable, Sendable {
     case sync(SyncSource)
     case clockIn
     case clockOut

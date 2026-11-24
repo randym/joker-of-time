@@ -3,7 +3,7 @@ import HelperClient
 
 /// One ask of the queue, and the tag its turn's completions hear: a sync asked while one waits joins it, and each ask's
 /// completion is called with the one outcome and every ask the turn answered.
-public struct CommandAsk {
+public struct CommandAsk: Sendable {
     /// The controller's own count of its asks. Nothing decides by it: it is the one thing two equal asks joined to one
     /// turn don't share, so it tells which completion carries the turn out, and which asks came before a stop.
     public let number: Int
