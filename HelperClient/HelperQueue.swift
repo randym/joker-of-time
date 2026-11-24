@@ -282,9 +282,26 @@ public final class HelperQueue {
     private func exited(_ source: HelperProcess) {
         dispatchPrecondition(condition: .onQueue(queue))
         if helper === source { helper = nil }
-        guard source.isEnding, let request = inFlight, request.helper === source else { return }
-        log(.error, "the helper was ended during \(request.id)")
-        deliver(settleHelperEnded())
+        guard let request = inFlight, request.helper === source else { return }
+        guard !source.isEnding else {
+            log(.error, "the helper was ended during \(request.id)")
+            deliver(settleHelperEnded())
+            return
+        }
+        // Exited unasked, it may still have an answer in its output, all read only at the output's end; a child it left
+        // holding its stdout keeps that end off, so the wait for it is bounded.
+        let id = request.id
+        queue.asyncAfter(deadline: .now() + timings.browserClose) { [weak self, weak source] in
+            guard let self = self, let source = source else { return }
+            self.outputDidNotEnd(source, during: id)
+        }
+    }
+
+    private func outputDidNotEnd(_ source: HelperProcess, during id: String) {
+        dispatchPrecondition(condition: .onQueue(queue))
+        guard let request = inFlight, request.id == id, request.helper === source else { return }
+        log(.error, "the helper exited during \(id), and its output did not end in \(timings.browserClose) s")
+        deliver(endHelper(source))
     }
 
     private func deadlinePassed(_ id: String, at source: HelperProcess) {

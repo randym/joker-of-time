@@ -35,6 +35,20 @@ final class HangTests: FakeHelperTestCase {
         XCTAssertEqual(outcome("sync"), .stateUnknown)
     }
 
+    /// A helper that dies on its own while a child it left holds its stdout is settled once the browserClose grace has
+    /// passed from its exit, not at the command's deadline. Waiting on that output, a clock-in would hold every command
+    /// behind it for up to 8 min 15 s.
+    func testAHelperThatDiesLeavingAChildOnItsOutputIsSettledAfterTheGrace() throws {
+        var timings = HelperTimings.quick
+        timings.clock = 10
+        try startQueue(plan: ["die-leaving-child"], timings: timings)
+        let clockIn = ask(.clockIn)
+        // The grace is 1 s; the child holds stdout for 5, and the deadline is 10.
+        wait(for: [clockIn], timeout: 4)
+
+        XCTAssertEqual(outcome("clock-in"), .stateUnknown)
+    }
+
     /// A clock command whose helper dies: its state is unknown, the next command, a sync, pays the sync owed (one sync
     /// is sent), and the punch is not sent again. Sent again, a punch that landed before the death is punched twice.
     func testAClockCommandWhoseHelperDiesIsStateUnknownAndTheNextSyncPaysTheSyncOwed() throws {
