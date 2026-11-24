@@ -13,7 +13,7 @@ final class CredentialsRefusedTests: XCTestCase {
         for command in usersOwn + appsOwn {
             let response = command.response(after: .credentialsRefused, retriesSoFar: 0, calendar: Timecards.tokyo)
             let expected = CommandResponse(
-                siteReachable: nil, retryDelay: nil, notice: usersOwn.contains(command) ? .loginFailed : nil, state: nil,
+                siteReachable: nil, retry: nil, notice: usersOwn.contains(command) ? .loginFailed : nil, state: nil,
                 considersStartWork: false
             )
             XCTAssertEqual(response, expected, "\(command)")

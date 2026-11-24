@@ -6,7 +6,7 @@ import XCTest
 final class CancelTests: XCTestCase {
     func testACancelledCommandGetsNothingAtAll() {
         let nothing = CommandResponse(
-            siteReachable: nil, retryDelay: nil, notice: nil, state: nil, considersStartWork: false
+            siteReachable: nil, retry: nil, notice: nil, state: nil, considersStartWork: false
         )
         for command in SyncSource.allCases.map(AppCommand.sync) + [.clockIn, .clockOut] {
             let response = command.response(after: .cancelled, retriesSoFar: 0, calendar: Timecards.tokyo)

@@ -36,10 +36,19 @@ public enum AppCommand: Equatable {
 
 /// Everything that follows a command's end, for the app to carry out without deciding any of it.
 public struct CommandResponse: Equatable {
+    /// A command to run again after a transient answer, as an ask of its own.
+    public struct Retry: Equatable {
+        public let command: AppCommand
+        /// The retries run once it runs, which its ask carries.
+        public let retriesSoFar: Int
+        /// How long to wait before it runs.
+        public let delay: TimeInterval
+    }
+
     /// The site's reachability to record, or nil to leave it as it is.
     public let siteReachable: Bool?
-    /// How long to wait before running the same command again, or nil for no retry.
-    public let retryDelay: TimeInterval?
+    /// The command to run again, or nil for no retry.
+    public let retry: Retry?
     /// The prompt to show, or nil.
     public let notice: Notice?
     /// The session state to apply, placed from the latest read the outcome carries; nil when it carries none the app
@@ -54,18 +63,19 @@ extension AppCommand {
     static let retryDelays: [TimeInterval] = [1, 1, 2, 3, 5]
     private static let transientCodes: Set<HelperErrorCode> = [.siteUnreachable, .serverError, .timeout]
 
-    /// What follows the queue's outcome, after `retriesSoFar` retries of this command, its read placed on `calendar`.
-    public func response(after outcome: HelperOutcome, retriesSoFar: Int, calendar: Calendar) -> CommandResponse {
+    /// What follows the queue's outcome for this command alone, after `retriesSoFar` retries of it, its read placed on
+    /// `calendar`. A turn's asks are answered together (`CommandAsk.response(to:after:calendar:)`).
+    func response(after outcome: HelperOutcome, retriesSoFar: Int, calendar: Calendar) -> CommandResponse {
         let state = outcome.read.flatMap { SessionState($0, calendar: calendar) }
         let answered = outcome.answered(with: state)
-        let retryDelay = retryDelay(after: answered, retriesSoFar: retriesSoFar)
+        let retry = retry(after: answered, retriesSoFar: retriesSoFar)
         return CommandResponse(
             // From the outcome as the site gave it: a read the app can't place still came from a site that answered.
             siteReachable: outcome.siteReachability,
-            retryDelay: retryDelay,
+            retry: retry,
             // An answer about to be retried tells nobody: a wake with the site down would otherwise put up
             // CannotReachSite at every attempt. 1.1.0 showed one prompt, after the last.
-            notice: retryDelay == nil ? notice(after: answered) : nil,
+            notice: retry == nil ? notice(after: answered) : nil,
             state: state,
             considersStartWork: considersStartWork(after: answered)
         )
@@ -74,15 +84,24 @@ extension AppCommand {
     /// What follows a check that stopped the command before it reached the queue: its notice alone.
     public func response(after failure: CheckFailure) -> CommandResponse {
         CommandResponse(
-            siteReachable: nil, retryDelay: nil, notice: notice(after: failure), state: nil, considersStartWork: false
+            siteReachable: nil, retry: nil, notice: notice(after: failure), state: nil, considersStartWork: false
         )
     }
 
-    private func retryDelay(after outcome: HelperOutcome, retriesSoFar: Int) -> TimeInterval? {
+    /// Which ask of a joined turn decides its notice and retry: the user's own, who waits on the answer; then the
+    /// stop-work sync, whose end decides a prompt; then a background sync.
+    var precedence: Int {
+        if isUsersOwn { return 2 }
+        return self == .sync(.stopWork) ? 1 : 0
+    }
+
+    private func retry(after outcome: HelperOutcome, retriesSoFar: Int) -> CommandResponse.Retry? {
         guard case .sync(let source) = self, source.isBackground,
               case .failed(let code, _) = outcome, Self.transientCodes.contains(code),
               Self.retryDelays.indices.contains(retriesSoFar) else { return nil }
-        return Self.retryDelays[retriesSoFar]
+        return CommandResponse.Retry(
+            command: self, retriesSoFar: retriesSoFar + 1, delay: Self.retryDelays[retriesSoFar]
+        )
     }
 
     /// 1.1.0 offered Start Work after each background sync that read the timecard, never after the user's own Sync.

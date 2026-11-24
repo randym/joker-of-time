@@ -10,7 +10,7 @@ final class UnplaceableReadTests: XCTestCase {
 
     func testASuccessWhoseReadCantBePlacedIsAnsweredAsAnUnreadableTimecardFromAReachableSite() {
         let answered = CommandResponse(
-            siteReachable: true, retryDelay: nil, notice: .somethingWentWrong, state: nil, considersStartWork: false
+            siteReachable: true, retry: nil, notice: .somethingWentWrong, state: nil, considersStartWork: false
         )
         for command in [AppCommand.sync(.wake), .sync(.manual)] {
             let response = command.response(after: .success(unplaceable), retriesSoFar: 0, calendar: calendar)
@@ -26,7 +26,7 @@ final class UnplaceableReadTests: XCTestCase {
         XCTAssertEqual(
             response,
             CommandResponse(
-                siteReachable: true, retryDelay: nil, notice: .punchUnconfirmed(nil), state: nil,
+                siteReachable: true, retry: nil, notice: .punchUnconfirmed(nil), state: nil,
                 considersStartWork: false
             )
         )
