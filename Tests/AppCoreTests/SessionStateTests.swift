@@ -28,8 +28,9 @@ final class SessionStateTests: XCTestCase {
         }
     }
 
-    func testATimePastMidnightIsTheNextDays() {
-        let lateOut = SessionState(Timecards.timecard(in: "09:00", out: "25:10"), calendar: calendar)
-        XCTAssertEqual(lateOut?.clockedOutAt, Timecards.at(25, 1, 10))
+    func testHoursFrom24To47AreTheNextDaysAndFrom48AreNotPlaced() {
+        let lastPlaced = SessionState(Timecards.timecard(in: "09:00", out: "47:59"), calendar: calendar)
+        XCTAssertEqual(lastPlaced?.clockedOutAt, Timecards.at(25, 23, 59))
+        XCTAssertNil(SessionState(Timecards.timecard(in: "09:00", out: "48:00"), calendar: calendar))
     }
 }

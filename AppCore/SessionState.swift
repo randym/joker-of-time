@@ -61,12 +61,13 @@ public struct SessionState: Equatable {
         return calendar.date(from: components)
     }
 
-    /// The hour isn't capped at 23: the helper passes on whatever hour the timecard shows, and a time past midnight is
-    /// the next day's, not a read to drop.
+    /// Hours 24 to 47 are the next day's: the helper passes on whatever hour the timecard shows, and a time past
+    /// midnight is written on its shift's day. An hour of 48 or more is past the next day, which no shift of this day
+    /// reaches, so the read isn't placed.
     private static func time(_ time: String, on day: Date, calendar: Calendar) throws -> Date {
         let fields = time.split(separator: ":", omittingEmptySubsequences: false)
         guard fields.map(\.count) == [2, 2], fields.allSatisfy({ $0.allSatisfy(digits.contains) }),
-              let hours = Int(fields[0]), let minutes = Int(fields[1]), minutes < 60,
+              let hours = Int(fields[0]), let minutes = Int(fields[1]), hours < 48, minutes < 60,
               let placed = calendar.date(byAdding: .minute, value: hours * 60 + minutes, to: day) else {
             throw Unplaceable()
         }
