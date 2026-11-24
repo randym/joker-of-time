@@ -67,7 +67,7 @@ extension AppCommand {
     /// `calendar`. A turn's asks are answered together (`CommandAsk.response(to:after:calendar:)`).
     func response(after outcome: HelperOutcome, retriesSoFar: Int, calendar: Calendar) -> CommandResponse {
         let state = outcome.read.flatMap { SessionState($0, calendar: calendar) }
-        let answered = outcome.answered(with: state)
+        let answered = outcome.answered(readPlaced: state != nil)
         let retry = retry(after: answered, retriesSoFar: retriesSoFar)
         return CommandResponse(
             // From the outcome as the site gave it: a read the app can't place still came from a site that answered.
@@ -110,8 +110,8 @@ extension AppCommand {
         return true
     }
 
-    /// The user's own Sync, Clock In or Clock Out; the app asks for every other sync, on a timer, a wake, the network's
-    /// return, Settings closing or the planned end.
+    /// The user's own Sync, Clock In or Clock Out; the app asks for every other sync: at startup, a wake, the network's
+    /// return, Settings closing, and the stop-work sync at the planned end.
     private var isUsersOwn: Bool {
         switch self {
         case .sync(.manual), .clockIn, .clockOut: return true
@@ -139,19 +139,19 @@ extension AppCommand {
 }
 
 extension HelperOutcome {
-    /// The outcome as the app answers it, `state` being what its latest read placed as. A read that couldn't be placed
-    /// is answered as none: a success that carried it is the contract's unreadable_timecard, since its state isn't
-    /// applied and a success would tell nobody; a failure keeps its code without it; an unconfirmed punch's follow-up
-    /// sync is answered the same way, so the punch's notice carries no timecard.
-    func answered(with state: SessionState?) -> HelperOutcome {
-        guard state == nil else { return self }
+    /// The outcome as the app answers it, `readPlaced` when its latest read placed as a state. A read that couldn't be
+    /// placed is answered as none: a success that carried it is the contract's unreadable_timecard, since its state
+    /// isn't applied and a success would tell nobody; a failure keeps its code without it; an unconfirmed punch's
+    /// follow-up sync is answered the same way, so the punch's notice carries no timecard.
+    func answered(readPlaced: Bool) -> HelperOutcome {
+        guard !readPlaced else { return self }
         switch self {
         case .success(.some):
             return .failed(.unreadableTimecard, nil)
         case .failed(let code, .some):
             return .failed(code, nil)
         case .punchUnconfirmed(let own, let followUpSync):
-            return .punchUnconfirmed(own, followUpSync: followUpSync.answered(with: nil))
+            return .punchUnconfirmed(own, followUpSync: followUpSync.answered(readPlaced: false))
         case .success(.none), .failed(_, .none), .credentialsRequired, .credentialsRefused, .stateUnknown, .cancelled:
             return self
         }
@@ -166,7 +166,8 @@ extension HelperOutcome {
         return read == nil ? nil : true
     }
 
-    /// The timecard the outcome's latest step read: for an unconfirmed punch, its follow-up sync's.
+    /// The timecard the outcome carries: a success's, read by its last step; a failure's, read before the step that
+    /// failed; an unconfirmed punch's, its follow-up sync's.
     var read: Timecard? {
         switch self {
         case .success(let timecard), .failed(_, let timecard):

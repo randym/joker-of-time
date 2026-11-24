@@ -13,16 +13,16 @@ final class ReadinessTests: XCTestCase {
         let keychainFailed = Readiness(
             networkConnected: true, credentialsStored: false, keychainFailed: true, siteReachable: true
         )
-        XCTAssertEqual(keychainFailed.notReadyReason, .keychainFailed)
+        XCTAssertEqual(keychainFailed.notReadyReason, .failedCheck(.keychainFailed))
         XCTAssertTrue(keychainFailed.syncEnabled)
 
         let offline = Readiness(networkConnected: false, credentialsStored: true, keychainFailed: false, siteReachable: false)
-        XCTAssertEqual(offline.notReadyReason, .offline)
+        XCTAssertEqual(offline.notReadyReason, .failedCheck(.offline))
         XCTAssertFalse(offline.syncEnabled)
         XCTAssertFalse(offline.settingsEnabled)
 
         let noneStored = Readiness(networkConnected: true, credentialsStored: false, keychainFailed: false, siteReachable: true)
-        XCTAssertEqual(noneStored.notReadyReason, .credentialsRequired)
+        XCTAssertEqual(noneStored.notReadyReason, .failedCheck(.credentialsRequired))
         XCTAssertFalse(noneStored.syncEnabled)
         XCTAssertTrue(noneStored.settingsEnabled)
 

@@ -1,13 +1,6 @@
 import Foundation
 import HelperClient
 
-/// The stop-work prompt's three wordings, by where the planned end falls.
-public enum StopWorkPrompt: Equatable {
-    case early
-    case onTime
-    case late
-}
-
 /// The day's session as the helper's timecard shows it.
 public struct SessionState: Equatable {
     public let isWorkingDay: Bool
@@ -19,8 +12,8 @@ public struct SessionState: Equatable {
     /// Nil when the timecard's date or one of its times can't be placed (the contract writes YYYY-MM-DD and HH:mm): a
     /// read the app can't place is not applied.
     public init?(_ timecard: Timecard, calendar: Calendar) {
-        guard let day = Self.startOfDay(timecard.date, calendar: calendar) else { return nil }
         do {
+            let day = try Self.startOfDay(timecard.date, calendar: calendar)
             clockedInAt = try timecard.clockedInAt.map { try Self.time($0, on: day, calendar: calendar) }
             clockedOutAt = try timecard.clockedOutAt.map { try Self.time($0, on: day, calendar: calendar) }
         } catch {
@@ -44,7 +37,8 @@ public struct SessionState: Equatable {
         return clockedInAt.addingTimeInterval(workday)
     }
 
-    /// Nil unless working. On time is the exact instant, as 1.1.0 had it, so a timer's prompt is the late one.
+    /// Nil unless working. On time is the exact instant, as 1.1.0 had it: a timer's prompt comes after it and is late,
+    /// so on time is unreachable in practice.
     public func stopWorkPrompt(workday: TimeInterval, now: Date) -> StopWorkPrompt? {
         guard let plannedEnd = plannedEnd(workday: workday) else { return nil }
         if now > plannedEnd { return .late }
@@ -52,16 +46,19 @@ public struct SessionState: Equatable {
         return .early
     }
 
+    /// A date or time of the read that can't be placed: thrown by each part, and caught once, in init.
     private struct Unplaceable: Error {}
 
     private static let digits = Set("0123456789")
 
-    private static func startOfDay(_ date: String, calendar: Calendar) -> Date? {
+    private static func startOfDay(_ date: String, calendar: Calendar) throws -> Date {
         let fields = date.split(separator: "-", omittingEmptySubsequences: false)
-        guard fields.map(\.count) == [4, 2, 2], fields.allSatisfy({ $0.allSatisfy(digits.contains) }) else { return nil }
+        guard fields.map(\.count) == [4, 2, 2], fields.allSatisfy({ $0.allSatisfy(digits.contains) }) else {
+            throw Unplaceable()
+        }
         let components = DateComponents(year: Int(fields[0]), month: Int(fields[1]), day: Int(fields[2]))
-        guard components.isValidDate(in: calendar) else { return nil }
-        return calendar.date(from: components)
+        guard components.isValidDate(in: calendar), let day = calendar.date(from: components) else { throw Unplaceable() }
+        return day
     }
 
     /// Hours 24 to 47 are the next day's: the helper passes on whatever hour the timecard shows, and a time past

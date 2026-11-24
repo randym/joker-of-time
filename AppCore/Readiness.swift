@@ -1,10 +1,8 @@
 import Foundation
 
-/// Why the app is not ready, the first in the checks' order.
+/// Why the app is not ready, the first in the checks' order: a check a command runs first, or the site.
 public enum NotReadyReason: Equatable {
-    case offline
-    case keychainFailed
-    case credentialsRequired
+    case failedCheck(CheckFailure)
     case siteUnreachable
 }
 
@@ -23,19 +21,19 @@ public struct Readiness: Equatable {
     public init(networkConnected: Bool, credentialsStored: Bool, keychainFailed: Bool, siteReachable: Bool) {
         let reason: NotReadyReason?
         if !networkConnected {
-            reason = .offline
+            reason = .failedCheck(.offline)
         } else if keychainFailed {
-            reason = .keychainFailed
+            reason = .failedCheck(.keychainFailed)
         } else if !credentialsStored {
-            reason = .credentialsRequired
+            reason = .failedCheck(.credentialsRequired)
         } else if !siteReachable {
             reason = .siteUnreachable
         } else {
             reason = nil
         }
         notReadyReason = reason
-        syncEnabled = ![.offline, .credentialsRequired].contains(reason)
+        syncEnabled = ![.failedCheck(.offline), .failedCheck(.credentialsRequired)].contains(reason)
         punchesEnabled = reason == nil
-        settingsEnabled = reason != .offline
+        settingsEnabled = reason != .failedCheck(.offline)
     }
 }

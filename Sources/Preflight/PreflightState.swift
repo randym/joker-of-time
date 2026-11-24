@@ -37,18 +37,18 @@ final class PreflightState: ObservableObject {
 extension NotReadyReason {
     var reasonKey: String {
         switch self {
-        case .offline: return "preflight.network_offline"
-        case .keychainFailed: return "preflight.keychain_error"
-        case .credentialsRequired: return "preflight.credentials_required"
+        case .failedCheck(.offline): return "preflight.network_offline"
+        case .failedCheck(.keychainFailed): return "preflight.keychain_error"
+        case .failedCheck(.credentialsRequired): return "preflight.credentials_required"
         case .siteUnreachable: return "preflight.cannot_reach_site"
         }
     }
 
     var iconName: String {
         switch self {
-        case .offline: return "wifi.exclamationmark.circle"
-        case .keychainFailed: return "person.crop.circle.badge.exclamationmark"
-        case .credentialsRequired: return "person.crop.circle.badge.plus"
+        case .failedCheck(.offline): return "wifi.exclamationmark.circle"
+        case .failedCheck(.keychainFailed): return "person.crop.circle.badge.exclamationmark"
+        case .failedCheck(.credentialsRequired): return "person.crop.circle.badge.plus"
         case .siteUnreachable: return "mappin.slash.circle"
         }
     }

@@ -1,5 +1,12 @@
 import Foundation
 
+/// The stop-work prompt's three wordings, by where the planned end falls.
+public enum StopWorkPrompt: Equatable {
+    case early
+    case onTime
+    case late
+}
+
 /// One stop-work prompt at a time, each decided on the state a sync just read. A value the app holds on main.
 public struct StopWorkPrompting {
     private var stopWorkSyncPending = false
@@ -21,7 +28,8 @@ public struct StopWorkPrompting {
         _ source: SyncSource, state: SessionState?, workday: TimeInterval, now: Date
     ) -> StopWorkPrompt? {
         if source == .stopWork {
-            // Any end frees it: one that failed or was cancelled would otherwise hold back every due for the day.
+            // Any end frees it: one that failed or was cancelled would otherwise hold back every due until the
+            // credentials change or the app quits.
             stopWorkSyncPending = false
         } else if stopWorkSyncPending {
             return nil
