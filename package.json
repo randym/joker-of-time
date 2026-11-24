@@ -18,11 +18,11 @@
     "release": "./scripts/build-app.sh --dmg --notarize"
   },
   "scriptsInfo": {
-    "build": "Production release: .app bundle (helper + Swift + Resources). Use build:dmg for DMG.",
+    "build": "Production release: .app bundle (Swift + Resources, with site.json from .env.production). Use build:dmg for DMG.",
     "build:dmg": "Same as build but also creates signed dist/Joker of Time.dmg.",
     "release": "Signed, notarized DMG. Uses notary profile AC_PASSWORD_KEY (run 'xcrun notarytool store-credentials AC_PASSWORD_KEY' once).",
     "clean": "Swift package clean + remove .build, dist, .dev",
-    "start": "Dev with watch: build helper, the mock King of Time (remote-emulator) on MOCK_PORT (default 4301), Swift app. Set KOT_RECORDER_URL in .env.local (the mock: http://127.0.0.1:4301/recorder/).",
+    "start": "Dev with watch: the mock King of Time (remote-emulator) on MOCK_PORT (default 4301) and the Swift app, restarted on touch tmp/swift-rebuild.trigger, with site.json from .env.local (KOT_RECORDER_URL, KOT_ADMIN_URL, KOT_LOGIN_URL; the mock's are in .env.example).",
     "timecard": "Set the mock's timecard. Usage: yarn timecard <state> [startHH:mm] [endHH:mm] (not-working | working-not-clocked-in | clocked-in | clocked-out). Other mock state: node scripts/write-remote-emulator-state.js",
     "clear-credentials": "Clear dev credentials (UserDefaults); restart app to see credentials form",
     "clear-production-data": "Clear all production app user data (Keychain + UserDefaults for dist .app)",
