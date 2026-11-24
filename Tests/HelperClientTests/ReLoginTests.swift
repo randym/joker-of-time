@@ -80,4 +80,25 @@ final class ReLoginTests: FakeHelperTestCase {
         XCTAssertEqual(namesRead(), ["clock-in", "authenticate", "clock-in", "authenticate", "clock-in"])
         XCTAssertEqual(Set(pidsRead()).count, 2)
     }
+
+    /// A command signs in at most twice: its own re-login, and one more on the fresh helper it had to go to. A third
+    /// helper asking fails the command, and the command behind it runs. Unbounded, helpers that die after each sign-in
+    /// start a helper and a browser per sign-in, and the command, and every one behind it, never ends.
+    func testACommandSignsInAtMostTwice() throws {
+        let clockedIn = timecard(in: "09:00", out: nil)
+        // Each fake closes its input before it answers its sign-in: the command sent again reaches a fresh one.
+        try startQueue(plan: [
+            failed(.authenticationRequired), "last " + ok(),
+            failed(.authenticationRequired), "last " + ok(),
+            failed(.authenticationRequired), ok(clockedIn),
+        ])
+        let clockIn = ask(.clockIn)
+        let sync = ask(.sync)
+        wait(for: [clockIn, sync], timeout: 5)
+
+        XCTAssertEqual(outcome("clock-in"), .failed(.authenticationRequired, nil))
+        XCTAssertEqual(outcome("sync"), .success(clockedIn))
+        XCTAssertEqual(namesRead(), ["clock-in", "authenticate", "clock-in", "authenticate", "clock-in", "sync"])
+        XCTAssertEqual(Set(pidsRead()).count, 3)
+    }
 }

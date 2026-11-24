@@ -5,7 +5,8 @@ public enum HelperOutcome: Equatable {
     /// Done; the timecard the helper read, when it read one.
     case success(Timecard?)
     /// The helper's own error code, with the timecard it read. `authenticationRequired` reaches a caller only when the
-    /// helper a re-login just signed in on asks again: any other ask is answered by a re-login.
+    /// helper a re-login just signed in on asks again, or a helper asks after the command's two sign-ins: any other ask
+    /// is answered by a re-login.
     case failed(HelperErrorCode, Timecard?)
     /// Clicked, and the sync after it didn't show the punch: it may or may not have landed. Carries the timecard the
     /// punch's own answer read after the click, when it read one, and that sync's own outcome: what it read, or why it

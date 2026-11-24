@@ -34,6 +34,9 @@ struct HelperTurn {
         case authenticate
     }
 
+    /// Its own re-login, and one more on the fresh helper its command went to when the signed-in one was gone.
+    private static let maximumSignIns = 2
+
     let number: Int
     let command: HelperCommand
     var completions: [(HelperOutcome) -> Void]
@@ -44,9 +47,10 @@ struct HelperTurn {
     private var stopped = false
     /// What a punch_unconfirmed answer read after the click, for the sync that follows it up.
     private var readAfterClick: Timecard?
-    /// The helper this turn's sign-in landed on, by its number. A fresh helper starts signed out (src/browser.ts), so
-    /// one that took the command in that helper's place never saw the sign-in.
+    /// The helper this turn's latest sign-in landed on, by its number. A fresh helper starts signed out
+    /// (src/browser.ts), so one that took the command in that helper's place never saw the sign-in.
     private var signedInOn: Int?
+    private var signIns = 0
 
     init(number: Int, command: HelperCommand, completions: [(HelperOutcome) -> Void]) {
         self.number = number
@@ -125,8 +129,11 @@ struct HelperTurn {
         case .failed(.authenticationRequired, let timecard):
             if stopped { return cancelled() }
             // Asked again by the helper it just signed in on: the helper's own fault, not a sign-in to retry. Any
-            // other helper gets a sign-in of its own, so each helper is signed in at most once.
-            if helper == signedInOn { return .end(.failed(.authenticationRequired, timecard), owesSync: false) }
+            // other helper gets a sign-in of its own while the turn has one left: a helper that dies after each
+            // sign-in would otherwise start a helper and a browser per sign-in, and hold every command behind this one.
+            if helper == signedInOn || signIns == HelperTurn.maximumSignIns {
+                return .end(.failed(.authenticationRequired, timecard), owesSync: false)
+            }
             stage = .credentials
             return .loadCredentials
         case .failed(.punchUnconfirmed, let timecard):
@@ -145,6 +152,7 @@ struct HelperTurn {
         case .ok:
             stage = .command
             signedInOn = helper
+            signIns += 1
             return .sendCommand
         case .failed(let code, let timecard):
             return .end(.failed(code, timecard), owesSync: false)
