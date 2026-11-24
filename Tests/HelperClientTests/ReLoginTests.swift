@@ -76,9 +76,9 @@ final class ReLoginTests: FakeDriverTestCase {
         XCTAssertEqual(storeReads, 2)
         let stored = FakeDriverTestCase.storedCredentials
         for request in requests {
-            XCTAssertEqual(request.credentials.login, stored.login, request.name.rawValue)
-            XCTAssertEqual(request.credentials.password, stored.password, request.name.rawValue)
-            XCTAssertEqual(request.credentials.browserID, stored.browserID, request.name.rawValue)
+            XCTAssertEqual(request.credentials.login, stored.login, request.sent.name)
+            XCTAssertEqual(request.credentials.password, stored.password, request.sent.name)
+            XCTAssertEqual(request.credentials.browserID, stored.browserID, request.sent.name)
         }
     }
 }

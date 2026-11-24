@@ -4,7 +4,8 @@
  * The mock's admin side, its pages made up in the structure of the saved ones (mock-site/reference/), no value of
  * theirs copied. The sign-in form is served on a second loopback name, localhost, as the real one is on login.ta beside
  * s3.ta, so cookies are kept per host. Its post is answered 307 back to 127.0.0.1 with the session in the address (a
- * 32-character id and a random pair), and must be posted there again. Each page then carries a new pair in its links
+ * 32-character id and a random pair), and must be posted there again: that check is the driver's reading of the 307
+ * (a browser posts the same fields again), not a record of the real site. Each page then carries a new pair in its links
  * and forms, and only the latest is taken: the real site may refuse a link followed twice. Each step is logged as
  * "[remote-emulator] admin <step>".
  */

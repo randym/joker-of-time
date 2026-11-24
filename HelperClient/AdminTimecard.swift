@@ -54,14 +54,15 @@ final class AdminTimecard {
 
     /// The form posted as served, by its own button, the account typed in: a signed-in page with the menu's link to
     /// the timecard is expected. The site answers it 307, naming the host that checks the credentials, and it is posted
-    /// there again, as every browser does: the one sequence known to sign in.
+    /// there again, as a browser follows a 307: the method and the body kept. Whether the real site signs in by that
+    /// re-post is not yet checked against it.
     private func signIn(_ form: SignInForm, from page: URL, with credentials: HelperCredentials) async throws {
         let fields = form.fields(login: credentials.login, password: credentials.password)
         let answer = try await connection.post(fields, to: form.action, from: page, headers: Self.pageHeaders)
         let signedIn = load(answer)
         switch signedIn.kind {
         // The form back after our own post is a refusal, whatever it says: one missed would post the password again
-        // at every sync, and the form locks the account after failures.
+        // at every sync, which may lock the account; whether the form does is not checked against the real site.
         case .signInForm: throw SiteFailure.signInRefused
         case .sessionExpired: throw SiteFailure.sessionEndedAfterSignIn
         case .timecard, .other: guard signedIn.timecardLink != nil else { throw SiteFailure.unexpectedAnswer }

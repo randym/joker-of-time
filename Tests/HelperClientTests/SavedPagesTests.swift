@@ -2,8 +2,9 @@ import XCTest
 @testable import HelperClient
 
 /// The real site's pages as saved (mock-site/reference/, the user's own and git-ignored), read through AdminPage:
-/// whether the tidied parse keeps what the driver reads in a page as the site serves it, scripts and all, with no
-/// doctype, and whether the site's names the driver reads it by are the page's. The made-up pages of the other tests
+/// whether the tidied parse keeps what the driver reads in a page as it was saved (a browser's save, which may differ
+/// from what the site serves), scripts and all, with no doctype, and whether the site's names the driver reads it by are
+/// the page's. The made-up pages of the other tests
 /// are written to suit the reader; these are not. Counts and names only: no value of the pages' is read into a test.
 /// On a checkout without them, each test skips.
 final class SavedPagesTests: XCTestCase {

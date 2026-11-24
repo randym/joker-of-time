@@ -12,7 +12,7 @@ enum SiteSession: Equatable {
     case refused
 
     /// What a sign-in's answer says: ok signs in, a refusal refuses, and any other code leaves the session signed out.
-    mutating func signInAnswered(_ answer: HelperAnswer) {
+    mutating func signInAnswered(_ answer: DriverAnswer) {
         switch answer {
         case .ok:
             self = .signedIn
@@ -25,7 +25,7 @@ enum SiteSession: Equatable {
 
     /// What a command's answer says: the admin form refusing the credentials inside it refuses, and the site asking for a
     /// sign-in signs out.
-    mutating func commandAnswered(_ answer: HelperAnswer) {
+    mutating func commandAnswered(_ answer: DriverAnswer) {
         switch answer {
         case .failed(.invalidCredentials, _):
             self = .refused

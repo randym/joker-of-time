@@ -19,7 +19,7 @@ final class HTTPSiteDriver: SiteDriver {
         gateway = RecorderGateway(site: site, bound: bound)
     }
 
-    func answer(_ request: HelperRequestName, with credentials: HelperCredentials) async -> HelperAnswer {
+    func answer(_ request: DriverRequest, with credentials: HelperCredentials) async -> DriverAnswer {
         var run = CommandRun(credentials: credentials, admin: AdminTimecard(site: site, bound: bound))
         do {
             try await carryOut(request, &run)
@@ -27,7 +27,7 @@ final class HTTPSiteDriver: SiteDriver {
         } catch {
             let code = Self.code(for: error, punchSent: run.punchSent)
             let reason = (error as? SiteFailure)?.description ?? (error as? PipelineEnd)?.description ?? "an error not known"
-            log(.error, "\(request.rawValue) ended \(code.rawValue) at \(run.step): \(reason)")
+            log(.error, "\(request.name) ended \(code.rawValue) at \(run.step): \(reason)")
             return .failed(code, run.read?.today)
         }
     }
@@ -90,16 +90,29 @@ final class HTTPSiteDriver: SiteDriver {
         }
     }
 
-    private func carryOut(_ request: HelperRequestName, _ run: inout CommandRun) async throws {
+    /// The most HTTP requests each request sends, each within its bound, which the queue's deadlines are sized from:
+    /// the sign-in 1, the gateway's; a sync 4, the check, the admin address, the sign-in form's post (its 307 followed in
+    /// the same request) and the timecard; a clock-in 6, a sync's 4, the punch and the timecard after it; a clock-out 8,
+    /// a clock-in's and the previous period before and after the punch. A step added to `carryOut` changes its count.
+    static func mostRequests(for request: DriverRequest) -> Int {
+        switch request {
+        case .authenticate: return 1
+        case .command(.sync): return 4
+        case .command(.clockIn): return 6
+        case .command(.clockOut): return 8
+        }
+    }
+
+    private func carryOut(_ request: DriverRequest, _ run: inout CommandRun) async throws {
         switch request {
         case .authenticate:
             run.step = "the sign-in"
             try await gateway.signIn(with: run.credentials)
-        case .sync:
+        case .command(.sync):
             try await read(&run, before: nil)
-        case .clockIn:
+        case .command(.clockIn):
             try await punch(.clockIn, &run)
-        case .clockOut:
+        case .command(.clockOut):
             try await punch(.clockOut, &run)
         }
     }

@@ -12,15 +12,15 @@ class FakeDriverTestCase: XCTestCase {
 
     /// How the request a step meets is answered.
     enum Step {
-        case answer(HelperAnswer)
-        case answerAfter(TimeInterval, HelperAnswer)
+        case answer(DriverAnswer)
+        case answerAfter(TimeInterval, DriverAnswer)
         /// Never answered until its Task is cancelled, then answered the seconds given later: too late to be taken.
-        case hangThenAnswer(HelperAnswer, lateBy: TimeInterval)
+        case hangThenAnswer(DriverAnswer, lateBy: TimeInterval)
     }
 
     struct Request {
         let driver: Int
-        let name: HelperRequestName
+        let sent: DriverRequest
         let credentials: HelperCredentials
     }
 
@@ -109,7 +109,7 @@ class FakeDriverTestCase: XCTestCase {
 
     /// The names of the requests the drivers got, in order.
     func namesSent() -> [String] {
-        requests.map { $0.name.rawValue }
+        requests.map { $0.sent.name }
     }
 
     /// The driver that got each request, by the order it was made, from 1.
@@ -214,10 +214,10 @@ private final class FakeDriver: SiteDriver {
         self.script = script
     }
 
-    func answer(_ request: HelperRequestName, with credentials: HelperCredentials) async -> HelperAnswer {
-        let made = FakeDriverTestCase.Request(driver: number, name: request, credentials: credentials)
+    func answer(_ request: DriverRequest, with credentials: HelperCredentials) async -> DriverAnswer {
+        let made = FakeDriverTestCase.Request(driver: number, sent: request, credentials: credentials)
         guard let step = script.step(for: made) else {
-            XCTFail("the plan has no step left for \(request.rawValue)")
+            XCTFail("the plan has no step left for \(request.name)")
             return .failed(.unknown, nil)
         }
         switch step {
@@ -244,7 +244,7 @@ private final class FakeDriver: SiteDriver {
 
 extension HelperTimings {
     /// Deadlines of seconds, not minutes.
-    static let quick = HelperTimings(request: 3, authenticate: 3, sync: 3, clock: 3)
+    static let quick = HelperTimings(httpRequest: 3, authenticate: 3, sync: 3, clock: 3)
     /// Deadlines a hang reaches soon.
-    static let oneSecond = HelperTimings(request: 1, authenticate: 1, sync: 1, clock: 1)
+    static let oneSecond = HelperTimings(httpRequest: 1, authenticate: 1, sync: 1, clock: 1)
 }

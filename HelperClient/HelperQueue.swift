@@ -20,7 +20,7 @@ public final class HelperQueue<Caller>: @unchecked Sendable {
 
     private struct InFlight {
         let id: String
-        let name: HelperRequestName
+        let sent: DriverRequest
         let task: Task<Void, Never>
         let deadline: DispatchWorkItem
     }
@@ -151,7 +151,7 @@ public final class HelperQueue<Caller>: @unchecked Sendable {
             send(.authenticate, credentials: credentials)
             return []
         case .sendCommand(let credentials):
-            send(HelperRequestName(current.command), credentials: credentials)
+            send(.command(current.command), credentials: credentials)
             return []
         case .followUpSync:
             turn = nil
@@ -166,21 +166,21 @@ public final class HelperQueue<Caller>: @unchecked Sendable {
     }
 
     /// Sends the request to the current driver, making one when there is none, and arms its deadline.
-    private func send(_ name: HelperRequestName, credentials: HelperCredentials) {
+    private func send(_ request: DriverRequest, credentials: HelperCredentials) {
         dispatchPrecondition(condition: .onQueue(stateQueue))
         requestCount += 1
-        let id = "\(name.rawValue)-\(requestCount)"
+        let id = "\(request.name)-\(requestCount)"
         log(.info, "sending \(id)")
         let target = currentDriver()
         // The driver sends only inside this Task, so cancelling it stops the request in flight and anything after it.
         let task = Task { [weak self] in
-            let answer = await target.answer(name, with: credentials)
+            let answer = await target.answer(request, with: credentials)
             guard let self = self else { return }
             self.stateQueue.async { self.answered(answer, to: id) }
         }
         let deadline = DispatchWorkItem { [weak self] in self?.deadlinePassed(id) }
-        inFlight = InFlight(id: id, name: name, task: task, deadline: deadline)
-        stateQueue.asyncAfter(deadline: .now() + timings.deadline(for: name), execute: deadline)
+        inFlight = InFlight(id: id, sent: request, task: task, deadline: deadline)
+        stateQueue.asyncAfter(deadline: .now() + timings.deadline(for: request), execute: deadline)
     }
 
     private func currentDriver() -> SiteDriver {
@@ -192,7 +192,7 @@ public final class HelperQueue<Caller>: @unchecked Sendable {
         return made
     }
 
-    private func answered(_ answer: HelperAnswer, to id: String) {
+    private func answered(_ answer: DriverAnswer, to id: String) {
         dispatchPrecondition(condition: .onQueue(stateQueue))
         // A driver discarded at its deadline still answers, its cancelled request ending: taken, that answer would be
         // read as the answer to the request now in flight.
@@ -206,7 +206,7 @@ public final class HelperQueue<Caller>: @unchecked Sendable {
         // Any answer to a sync pays a sync owed, a failed one too: still owed, it would go before every command while
         // the site stays down. No punch relies on it: the driver reads the timecard before any punch, and refuses one
         // already there.
-        if request.name == .sync { syncOwed = false }
+        if request.sent == .command(.sync) { syncOwed = false }
         deliver(advanceTurn { $0.answered(answer, session: &session) })
     }
 
@@ -215,7 +215,7 @@ public final class HelperQueue<Caller>: @unchecked Sendable {
     private func deadlinePassed(_ id: String) {
         dispatchPrecondition(condition: .onQueue(stateQueue))
         guard let request = inFlight, request.id == id else { return }
-        log(.error, "no answer to \(id) in \(timings.deadline(for: request.name)) s, so its driver is discarded")
+        log(.error, "no answer to \(id) in \(timings.deadline(for: request.sent)) s, so its driver is discarded")
         request.task.cancel()
         inFlight = nil
         driver = nil
@@ -255,7 +255,7 @@ public final class HelperQueue<Caller>: @unchecked Sendable {
         return { onEvent(event) }
     }
 
-    private func describe(_ answer: HelperAnswer) -> String {
+    private func describe(_ answer: DriverAnswer) -> String {
         switch answer {
         case .ok: return "ok"
         case .failed(let code, _): return code.rawValue
@@ -288,7 +288,7 @@ extension HelperQueue {
         onEvent: @escaping (HelperEvent) -> Void
     ) {
         self.init(
-            makeDriver: { HTTPSiteDriver(site: site, bound: timings.request, log: log) },
+            makeDriver: { HTTPSiteDriver(site: site, bound: timings.httpRequest, log: log) },
             credentials: credentials,
             timings: timings,
             log: log,

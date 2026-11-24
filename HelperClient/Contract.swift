@@ -56,7 +56,8 @@ public struct Timecard: Equatable, Sendable {
 }
 
 extension Timecard {
-    /// Whether this timecard shows the punch: a clock-in time for clock-in, a clock-out time for clock-out.
+    /// Whether this timecard shows the punch: a clock-in time for clock-in, a clock-out time for clock-out. Only a punch
+    /// is followed up, so a sync is shown by none.
     func shows(_ punch: HelperCommand) -> Bool {
         switch punch {
         case .clockIn: return clockedInAt != nil
@@ -83,24 +84,22 @@ public enum HelperErrorCode: String, CaseIterable, Equatable, Sendable {
     case unknown
 }
 
-/// What a request asks the driver: a caller's command, or the sign-in the queue sends on its behalf.
-enum HelperRequestName: String {
+/// What the queue asks a driver: the sign-in it sends on a command's behalf, or the command itself.
+enum DriverRequest: Equatable {
     case authenticate
-    case sync
-    case clockIn = "clock-in"
-    case clockOut = "clock-out"
+    case command(HelperCommand)
 
-    init(_ command: HelperCommand) {
-        switch command {
-        case .sync: self = .sync
-        case .clockIn: self = .clockIn
-        case .clockOut: self = .clockOut
+    /// Its name in the log and in the queue's request ids.
+    var name: String {
+        switch self {
+        case .authenticate: return "authenticate"
+        case .command(let command): return command.rawValue
         }
     }
 }
 
 /// What the driver answered a request.
-enum HelperAnswer: Equatable, Sendable {
+enum DriverAnswer: Equatable, Sendable {
     case ok(Timecard?)
     case failed(HelperErrorCode, Timecard?)
 }
@@ -108,30 +107,36 @@ enum HelperAnswer: Equatable, Sendable {
 /// Each HTTP request's bound, and the deadline of each request the queue sends: past it, the driver is discarded.
 struct HelperTimings {
     /// Each HTTP request's longest run, its redirects included.
-    var request: TimeInterval
+    var httpRequest: TimeInterval
     var authenticate: TimeInterval
     var sync: TimeInterval
     var clock: TimeInterval
 
-    func deadline(for name: HelperRequestName) -> TimeInterval {
-        switch name {
+    func deadline(for request: DriverRequest) -> TimeInterval {
+        switch request {
         case .authenticate: return authenticate
-        case .sync: return sync
-        case .clockIn, .clockOut: return clock
+        case .command(.sync): return sync
+        case .command(.clockIn), .command(.clockOut): return clock
         }
     }
 }
 
 extension HelperTimings {
-    /// The deadlines from the request's bound: each command's most requests at the bound, plus 60 s, a backstop a
-    /// driver that keeps its bounds never reaches. Authenticate sends 1, the gateway's sign-in; a sync 4, the check, the
-    /// admin address, the sign-in form's post (its 307 followed in the same request) and the timecard; a clock-out 8, a
-    /// sync's 4, the previous period, the punch, the timecard and the previous period again; a clock-in 6, under it.
-    /// A step added to a command changes its count.
-    init(requestBound request: TimeInterval) {
-        self.init(request: request, authenticate: request * 1 + 60, sync: request * 4 + 60, clock: request * 8 + 60)
+    /// The deadlines from an HTTP request's bound: each request's most HTTP requests (HTTPSiteDriver.mostRequests) at
+    /// the bound, plus 60 s, a backstop a driver that keeps its bounds never reaches. A punch's is the larger of a
+    /// clock-in's and a clock-out's.
+    init(httpRequestBound bound: TimeInterval) {
+        func deadline(_ request: DriverRequest) -> TimeInterval {
+            bound * Double(HTTPSiteDriver.mostRequests(for: request)) + 60
+        }
+        self.init(
+            httpRequest: bound,
+            authenticate: deadline(.authenticate),
+            sync: deadline(.command(.sync)),
+            clock: max(deadline(.command(.clockIn)), deadline(.command(.clockOut)))
+        )
     }
 
     /// Stage 1's page and gateway bound, 30 s.
-    static let http = HelperTimings(requestBound: 30)
+    static let http = HelperTimings(httpRequestBound: 30)
 }

@@ -36,7 +36,7 @@ enum SiteFailure: Error, Equatable, CustomStringConvertible {
 
     var description: String {
         switch self {
-        case .unreachable(neverLeft: true): return "no answer, and the request never left"
+        case .unreachable(neverLeft: true): return "no answer, and the request never left: no connection, or its command given up at its deadline"
         case .unreachable(neverLeft: false): return "no answer"
         case .timedOut: return "no answer in time"
         case .notFound: return "not found (404 or 410)"

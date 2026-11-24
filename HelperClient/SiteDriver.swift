@@ -8,5 +8,5 @@ import Foundation
 /// request in flight, and nothing is sent after it.
 protocol SiteDriver: AnyObject {
     /// Carries out the request and says how it went. The credentials are kept no longer than the call.
-    func answer(_ request: HelperRequestName, with credentials: HelperCredentials) async -> HelperAnswer
+    func answer(_ request: DriverRequest, with credentials: HelperCredentials) async -> DriverAnswer
 }

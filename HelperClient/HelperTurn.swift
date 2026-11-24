@@ -27,6 +27,7 @@ struct HelperTurn<Caller> {
 
     /// The punch a follow-up sync judges, and who is waiting to hear about it.
     struct FollowedPunch {
+        /// Clock-in or clock-out: only a punch is followed up.
         let command: HelperCommand
         let asks: [Ask]
         /// What its punch_unconfirmed answer read after the punch.
@@ -84,7 +85,7 @@ struct HelperTurn<Caller> {
     }
 
     /// The answer to the request in flight, and what it says of the session.
-    mutating func answered(_ answer: HelperAnswer, session: inout SiteSession) -> Next {
+    mutating func answered(_ answer: DriverAnswer, session: inout SiteSession) -> Next {
         // A stopped turn's answer came from the driver the stop dropped, maybe of the credentials it came to replace:
         // it says nothing of the session the next command meets, which the stop reset.
         switch stage {
@@ -145,7 +146,7 @@ struct HelperTurn<Caller> {
     }
 
     /// Refused (invalid_credentials) is LoginFailed; any other code is what kept the command from running.
-    private mutating func signInAnswered(_ answer: HelperAnswer, with credentials: HelperCredentials) -> Next {
+    private mutating func signInAnswered(_ answer: DriverAnswer, with credentials: HelperCredentials) -> Next {
         if stopped { return cancelled() }
         switch answer {
         case .ok:
@@ -156,7 +157,7 @@ struct HelperTurn<Caller> {
         }
     }
 
-    private mutating func commandAnswered(_ answer: HelperAnswer, with credentials: HelperCredentials) -> Next {
+    private mutating func commandAnswered(_ answer: DriverAnswer, with credentials: HelperCredentials) -> Next {
         switch answer {
         case .ok(let timecard):
             return .end(.success(timecard), owesSync: false)

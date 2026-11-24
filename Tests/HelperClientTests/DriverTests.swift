@@ -10,7 +10,7 @@ final class DriverTests: RemoteEmulatorTestCase {
         try mockState("timecard", "clocked-in", "09:00")
         let (driver, _) = driver()
         let signedIn = await driver.answer(.authenticate, with: Self.credentials)
-        let synced = await driver.answer(.sync, with: Self.credentials)
+        let synced = await driver.answer(.command(.sync), with: Self.credentials)
 
         XCTAssertEqual(signedIn, .ok(nil))
         guard case .ok(let timecard?) = synced else { return XCTFail("\(synced)") }
@@ -28,7 +28,7 @@ final class DriverTests: RemoteEmulatorTestCase {
         let credentials = HelperCredentials(login: Self.credentials.login, password: password, browserID: "browser-5c1d")
         let (driver, _) = driver()
         let signedIn = await driver.answer(.authenticate, with: credentials)
-        let synced = await driver.answer(.sync, with: credentials)
+        let synced = await driver.answer(.command(.sync), with: credentials)
 
         XCTAssertEqual(signedIn, .ok(nil))
         guard case .ok(_?) = synced else { return XCTFail("\(synced)") }
@@ -39,7 +39,7 @@ final class DriverTests: RemoteEmulatorTestCase {
         try mockState("timecard", "working-not-clocked-in")
         let (driver, _) = driver()
         _ = await driver.answer(.authenticate, with: Self.credentials)
-        let answer = await driver.answer(.clockIn, with: Self.credentials)
+        let answer = await driver.answer(.command(.clockIn), with: Self.credentials)
 
         guard case .ok(let timecard?) = answer else { return XCTFail("\(answer)") }
         XCTAssertNotNil(timecard.clockedInAt)
@@ -51,7 +51,7 @@ final class DriverTests: RemoteEmulatorTestCase {
         try mockState("timecard", "clocked-in", "09:00")
         let (driver, _) = driver()
         _ = await driver.answer(.authenticate, with: Self.credentials)
-        let answer = await driver.answer(.clockIn, with: Self.credentials)
+        let answer = await driver.answer(.command(.clockIn), with: Self.credentials)
 
         guard case .failed(.alreadyClockedIn, let timecard?) = answer else { return XCTFail("\(answer)") }
         XCTAssertEqual(timecard.clockedInAt, "09:00")
@@ -66,7 +66,7 @@ final class DriverTests: RemoteEmulatorTestCase {
         try mockState("period", "begins-today")
         let (driver, _) = driver()
         _ = await driver.answer(.authenticate, with: Self.credentials)
-        let answer = await driver.answer(.clockOut, with: Self.credentials)
+        let answer = await driver.answer(.command(.clockOut), with: Self.credentials)
 
         guard case .ok(_?) = answer else { return XCTFail("\(answer)") }
         XCTAssertEqual(mockSaid("admin previous period"), 2)
@@ -80,7 +80,7 @@ final class DriverTests: RemoteEmulatorTestCase {
             try mockState("fault", fault)
             let (driver, _) = driver()
             _ = await driver.answer(.authenticate, with: Self.credentials)
-            let answer = await driver.answer(.clockIn, with: Self.credentials)
+            let answer = await driver.answer(.command(.clockIn), with: Self.credentials)
 
             guard case .failed(.unknown, _?) = answer else { return XCTFail("\(fault): \(answer)") }
         }
@@ -93,7 +93,7 @@ final class DriverTests: RemoteEmulatorTestCase {
         try mockState("fault", "punch-held")
         let (driver, _) = driver(bound: 2)
         _ = await driver.answer(.authenticate, with: Self.credentials)
-        let answer = await driver.answer(.clockIn, with: Self.credentials)
+        let answer = await driver.answer(.command(.clockIn), with: Self.credentials)
 
         XCTAssertEqual(answer, .failed(.punchUnconfirmed, nil))
     }
@@ -109,7 +109,7 @@ final class DriverTests: RemoteEmulatorTestCase {
             try mockState("fault", fault)
             let (driver, _) = driver()
             _ = await driver.answer(.authenticate, with: Self.credentials)
-            let answer = await driver.answer(.sync, with: Self.credentials)
+            let answer = await driver.answer(.command(.sync), with: Self.credentials)
 
             XCTAssertEqual(answer, .failed(code, nil), fault)
         }
@@ -151,7 +151,7 @@ final class DriverTests: RemoteEmulatorTestCase {
             try mockState("fault", fault)
             let (driver, _) = driver(bound: bound)
             _ = await driver.answer(.authenticate, with: Self.credentials)
-            let answer = await driver.answer(.sync, with: Self.credentials)
+            let answer = await driver.answer(.command(.sync), with: Self.credentials)
 
             XCTAssertEqual(answer, .failed(code, nil), fault)
         }
@@ -165,7 +165,7 @@ final class DriverTests: RemoteEmulatorTestCase {
             try mockState("fault", fault)
             let (driver, _) = driver()
             _ = await driver.answer(.authenticate, with: Self.credentials)
-            let answer = await driver.answer(.sync, with: Self.credentials)
+            let answer = await driver.answer(.command(.sync), with: Self.credentials)
 
             XCTAssertEqual(answer, .failed(.unknown, nil), fault)
         }
@@ -179,7 +179,7 @@ final class DriverTests: RemoteEmulatorTestCase {
         try mockState("fault", "punch-redirected")
         let (driver, _) = driver()
         _ = await driver.answer(.authenticate, with: Self.credentials)
-        let answer = await driver.answer(.clockIn, with: Self.credentials)
+        let answer = await driver.answer(.command(.clockIn), with: Self.credentials)
 
         XCTAssertEqual(answer, .failed(.punchUnconfirmed, nil))
         XCTAssertEqual(mockSaid("gateway punch (redirected)"), 1)
@@ -191,7 +191,7 @@ final class DriverTests: RemoteEmulatorTestCase {
         try mockState("fault", "admin-timecard-oversized", String(SiteConnection.bodyCap + 1))
         let (driver, _) = driver()
         _ = await driver.answer(.authenticate, with: Self.credentials)
-        let answer = await driver.answer(.sync, with: Self.credentials)
+        let answer = await driver.answer(.command(.sync), with: Self.credentials)
 
         XCTAssertEqual(answer, .failed(.unknown, nil))
     }
@@ -202,7 +202,7 @@ final class DriverTests: RemoteEmulatorTestCase {
         try mockState("timecard", "working-not-clocked-in")
         try mockState("fault", "admin-timecard-held")
         let queue = HelperQueue<String>(
-            site: site, timings: HelperTimings(request: 30, authenticate: 5, sync: 5, clock: 1.5),
+            site: site, timings: HelperTimings(httpRequest: 30, authenticate: 5, sync: 5, clock: 1.5),
             credentials: { Self.credentials }, log: { _, _ in }, onEvent: { _ in }
         )
         defer { queue.stop() }

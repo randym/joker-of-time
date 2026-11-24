@@ -20,7 +20,8 @@ public struct SiteAddresses {
         case missing(key: String)
         /// The address under the key has no scheme or no host.
         case notAnAddress(key: String)
-        /// The address under the key is neither https nor, for the mock, on this machine.
+        /// The address under the key is not https, and the site is not all on this machine (http is taken only when
+        /// all three addresses are, for the mock): an http address beside an https one is refused under its own key.
         case refused(key: String)
     }
 
