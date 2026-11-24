@@ -47,7 +47,7 @@ public final class HelperQueue<Caller>: @unchecked Sendable {
     ///   - makeDriver: a new driver, signed out, made when a request needs one and none is current.
     ///   - credentials: called off main and off the queue at each turn's start, once the session lets it through. It may
     ///     block (the keychain), and must touch nothing main owns.
-    ///   - log: called on the queue's own thread, never with credentials.
+    ///   - log: called on the queue's own thread and the driver's, never with a secret.
     ///   - onEvent: called on main.
     init(
         makeDriver: @escaping () -> SiteDriver,
@@ -250,5 +250,39 @@ public final class HelperQueue<Caller>: @unchecked Sendable {
         case .ok: return "ok"
         case .failed(let code, _): return code.rawValue
         }
+    }
+}
+
+extension HelperQueue {
+    /// A queue that carries commands to the site over HTTP.
+    /// - Parameters:
+    ///   - site: where the site is, as the build configured it.
+    ///   - credentials: called off main and off the queue at each turn's start, once the session lets it through. It may
+    ///     block (the keychain), and must touch nothing main owns.
+    ///   - log: called on the queue's own thread and the driver's, never with a secret.
+    ///   - onEvent: called on main.
+    public convenience init(
+        site: SiteAddresses,
+        credentials: @escaping () -> HelperCredentials?,
+        log: @escaping (HelperLogLevel, String) -> Void,
+        onEvent: @escaping (HelperEvent) -> Void
+    ) {
+        self.init(site: site, timings: .http, credentials: credentials, log: log, onEvent: onEvent)
+    }
+
+    convenience init(
+        site: SiteAddresses,
+        timings: HelperTimings,
+        credentials: @escaping () -> HelperCredentials?,
+        log: @escaping (HelperLogLevel, String) -> Void,
+        onEvent: @escaping (HelperEvent) -> Void
+    ) {
+        self.init(
+            makeDriver: { HTTPSiteDriver(site: site, bound: timings.request, log: log) },
+            credentials: credentials,
+            timings: timings,
+            log: log,
+            onEvent: onEvent
+        )
     }
 }

@@ -56,10 +56,14 @@ enum TimecardRows {
             clockedOutAt: time(in: row.end),
             syncedAt: Self.instant.string(from: readAt)
         )
-        let yesterday = Self.row(for: days.yesterday, in: rows, calendar).map {
+        return TimecardRead(today: today, yesterday: yesterday(in: rows, on: days))
+    }
+
+    /// Yesterday's punches, when its row is among the rows: on today's page, or the previous period's.
+    static func yesterday(in rows: [TimecardRow], on days: CommandDays) -> Punches? {
+        row(for: days.yesterday, in: rows, days.calendar).map {
             Punches(clockedInAt: time(in: $0.start), clockedOutAt: time(in: $0.end))
         }
-        return TimecardRead(today: today, yesterday: yesterday)
     }
 
     /// The first H:MM in a cell, zero-padded: a cell may hold a sign (認, C) before its time, and an end past

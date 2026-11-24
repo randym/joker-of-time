@@ -244,7 +244,7 @@ private final class FakeDriver: SiteDriver {
 
 extension HelperTimings {
     /// Deadlines of seconds, not minutes.
-    static let quick = HelperTimings(authenticate: 3, sync: 3, clock: 3)
+    static let quick = HelperTimings(request: 3, authenticate: 3, sync: 3, clock: 3)
     /// Deadlines a hang reaches soon.
-    static let oneSecond = HelperTimings(authenticate: 1, sync: 1, clock: 1)
+    static let oneSecond = HelperTimings(request: 1, authenticate: 1, sync: 1, clock: 1)
 }

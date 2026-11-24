@@ -1,0 +1,184 @@
+import Foundation
+
+/// The driver over HTTP: each request carried out step by step as src/commands.ts carried it out (the recorder's
+/// gateway takes the sign-in and the punch, the admin side shows the timecard), with the one mapping from what ended a
+/// command to the code the queue hears.
+final class HTTPSiteDriver: SiteDriver {
+    private let site: SiteAddresses
+    private let bound: TimeInterval
+    private let gateway: RecorderGateway
+    private let log: (HelperLogLevel, String) -> Void
+
+    /// - Parameters:
+    ///   - bound: each request's longest run.
+    ///   - log: the queue's, called from this driver's Task.
+    init(site: SiteAddresses, bound: TimeInterval, log: @escaping (HelperLogLevel, String) -> Void) {
+        self.site = site
+        self.bound = bound
+        self.log = log
+        gateway = RecorderGateway(site: site, bound: bound)
+    }
+
+    func answer(_ request: HelperRequestName, with credentials: HelperCredentials) async -> HelperAnswer {
+        var run = CommandRun(credentials: credentials, admin: AdminTimecard(site: site, bound: bound))
+        do {
+            try await carryOut(request, &run)
+            return .ok(run.read?.today)
+        } catch {
+            let code = Self.code(for: error, punchSent: run.punchSent)
+            let reason = (error as? SiteFailure)?.description ?? (error as? PipelineEnd)?.description ?? "an error not known"
+            log(.error, "\(request.rawValue) ended \(code.rawValue) at \(run.step): \(reason)")
+            return .failed(code, run.read?.today)
+        }
+    }
+
+    /// The one mapping from what ended a command to its code (requirement 9's table). Once the punch was sent, anything
+    /// is punch_unconfirmed: it may have landed.
+    static func code(for error: Error, punchSent: Bool) -> HelperErrorCode {
+        if punchSent { return .punchUnconfirmed }
+        if let end = error as? PipelineEnd, case .refused(let code) = end { return code }
+        guard let failure = error as? SiteFailure else { return .unknown }
+        switch failure {
+        case .unreachable: return .siteUnreachable
+        case .timedOut: return .timeout
+        case .notFound: return .notFound
+        case .serverError: return .serverError
+        case .signedOut: return .authenticationRequired
+        case .signInRefused: return .invalidCredentials
+        case .noRowForToday: return .unreadableTimecard
+        case .twoStepAsked, .unsupportedRecorder, .insecureURL, .unexpectedAnswer: return .unknown
+        }
+    }
+
+    /// Why a punch is refused before anything is sent, or nil when it may go. A clock-out closes today's shift or,
+    /// when today has no clock-in, one open since yesterday, past midnight.
+    static func refusal(of punch: RecorderGateway.Punch, after read: TimecardRead) -> HelperErrorCode? {
+        switch punch {
+        case .clockIn:
+            return read.today.clockedInAt == nil ? nil : .alreadyClockedIn
+        case .clockOut:
+            if read.today.clockedOutAt != nil { return .alreadyClockedOut }
+            let openSinceYesterday = read.yesterday?.clockedInAt != nil && read.yesterday?.clockedOutAt == nil
+            return read.today.clockedInAt == nil && !openSinceYesterday ? .notClockedIn : nil
+        }
+    }
+
+    /// Whether the punch shows where it didn't before it was sent: a clock-in on today's row; a clock-out on today's,
+    /// or on yesterday's, where the recorder may land the end of a shift past midnight.
+    static func shows(_ punch: RecorderGateway.Punch, before: TimecardRead, after: TimecardRead) -> Bool {
+        func appeared(_ time: (Punches) -> String?, _ before: Punches?, _ after: Punches?) -> Bool {
+            after.flatMap(time) != nil && before.flatMap(time) == nil
+        }
+        let (today, todayBefore) = (Punches(after.today), Punches(before.today))
+        switch punch {
+        case .clockIn:
+            return appeared(\.clockedInAt, todayBefore, today)
+        case .clockOut:
+            return appeared(\.clockedOutAt, todayBefore, today) || appeared(\.clockedOutAt, before.yesterday, after.yesterday)
+        }
+    }
+
+    private func carryOut(_ request: HelperRequestName, _ run: inout CommandRun) async throws {
+        switch request {
+        case .authenticate:
+            run.step = "the sign-in"
+            try await gateway.signIn(with: run.credentials)
+        case .sync:
+            try await read(&run, before: nil)
+        case .clockIn:
+            try await punch(.clockIn, &run)
+        case .clockOut:
+            try await punch(.clockOut, &run)
+        }
+    }
+
+    /// The check, then the timecard; for a clock-out with no clock-in today and no row for yesterday on the page, the
+    /// previous period too, for yesterday's.
+    private func read(_ run: inout CommandRun, before punch: RecorderGateway.Punch?) async throws {
+        run.step = "the check"
+        try await gateway.check()
+        run.step = "the timecard"
+        let rows = try await run.admin.read(signingInWith: run.credentials)
+        run.read = try TimecardRows.read(rows, on: run.days, at: Date())
+        guard punch == .clockOut, let read = run.read, read.today.clockedInAt == nil, read.yesterday == nil else { return }
+        run.readsPreviousPeriod = true
+        try await readPreviousPeriod(&run)
+    }
+
+    private func readPreviousPeriod(_ run: inout CommandRun) async throws {
+        run.step = "the previous period"
+        let rows = try await run.admin.readPreviousPeriod()
+        guard let read = run.read else { return }
+        run.read = TimecardRead(today: read.today, yesterday: TimecardRows.yesterday(in: rows, on: run.days))
+    }
+
+    private func punch(_ punch: RecorderGateway.Punch, _ run: inout CommandRun) async throws {
+        try await read(&run, before: punch)
+        guard let before = run.read else { throw SiteFailure.unexpectedAnswer }
+        if let refusal = Self.refusal(of: punch, after: before) { throw PipelineEnd.refused(refusal) }
+        run.step = "the punch"
+        let fields = try gateway.prepare(punch, browserID: run.credentials.browserID, at: Date())
+        // The commit point: from the send on, a failure can't promise the punch didn't land, unless it never left.
+        do {
+            try await gateway.send(punch: fields)
+        } catch SiteFailure.unreachable(neverLeft: true) {
+            throw SiteFailure.unreachable(neverLeft: true)
+        } catch {
+            run.markPunchSent()
+            throw error
+        }
+        run.markPunchSent()
+        run.step = "the timecard after the punch"
+        let rows = try await run.admin.readByLink()
+        run.read = try TimecardRows.read(rows, on: run.days, at: Date())
+        if run.readsPreviousPeriod { try await readPreviousPeriod(&run) }
+        run.step = "the punch's confirmation"
+        guard let after = run.read, Self.shows(punch, before: before, after: after) else { throw PipelineEnd.punchNotShown }
+    }
+}
+
+/// What the pipeline itself ends a command with.
+enum PipelineEnd: Error, CustomStringConvertible {
+    /// The timecard refuses the punch before anything is sent.
+    case refused(HelperErrorCode)
+    /// The timecard read after the punch doesn't show it.
+    case punchNotShown
+
+    var description: String {
+        switch self {
+        case .refused(let code): return "refused, \(code.rawValue)"
+        case .punchNotShown: return "the timecard doesn't show the punch"
+        }
+    }
+}
+
+/// One command's run: the days it reads, taken once as it starts, what it read last, and whether its punch was sent.
+private struct CommandRun {
+    let credentials: HelperCredentials
+    let days = CommandDays(now: Date())
+    /// The admin side, on a connection of the command's own, ended with it.
+    let admin: AdminTimecard
+    /// The step under way, for the log.
+    var step = "the start"
+    /// The latest read. Once the punch is sent, only a read after it.
+    var read: TimecardRead?
+    /// Yesterday was read from the previous period, so it is read there again after the punch.
+    var readsPreviousPeriod = false
+    private(set) var punchSent = false
+
+    init(credentials: HelperCredentials, admin: AdminTimecard) {
+        self.credentials = credentials
+        self.admin = admin
+    }
+
+    mutating func markPunchSent() {
+        punchSent = true
+        read = nil
+    }
+}
+
+private extension Punches {
+    init(_ timecard: Timecard) {
+        self.init(clockedInAt: timecard.clockedInAt, clockedOutAt: timecard.clockedOutAt)
+    }
+}

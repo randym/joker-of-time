@@ -105,21 +105,13 @@ enum HelperAnswer: Equatable, Sendable {
     case failed(HelperErrorCode, Timecard?)
 }
 
-/// The deadline for each request: past it, the driver is discarded.
-public struct HelperTimings {
-    public var authenticate: TimeInterval
-    public var sync: TimeInterval
-    public var clock: TimeInterval
-
-    public init(authenticate: TimeInterval, sync: TimeInterval, clock: TimeInterval) {
-        self.authenticate = authenticate
-        self.sync = sync
-        self.clock = clock
-    }
-
-    /// Each command's longest run in the helper's contract plus 60 s (src/contract.ts, its Time paragraph:
-    /// authenticate 2 min 45 s, sync 3 min 30 s, clock-in and clock-out 7 min 15 s).
-    public static let contract = HelperTimings(authenticate: 165 + 60, sync: 210 + 60, clock: 435 + 60)
+/// Each HTTP request's bound, and the deadline of each request the queue sends: past it, the driver is discarded.
+struct HelperTimings {
+    /// Each HTTP request's longest run, its redirects included.
+    var request: TimeInterval
+    var authenticate: TimeInterval
+    var sync: TimeInterval
+    var clock: TimeInterval
 
     func deadline(for name: HelperRequestName) -> TimeInterval {
         switch name {
@@ -128,4 +120,18 @@ public struct HelperTimings {
         case .clockIn, .clockOut: return clock
         }
     }
+}
+
+extension HelperTimings {
+    /// The deadlines from the request's bound: each command's most requests at the bound, plus 60 s, a backstop a
+    /// driver that keeps its bounds never reaches. Authenticate sends 1, the gateway's sign-in; a sync 4, the check, the
+    /// admin address, the sign-in form's post (its 307 followed in the same request) and the timecard; a clock-out 8, a
+    /// sync's 4, the previous period, the punch, the timecard and the previous period again; a clock-in 6, under it.
+    /// A step added to a command changes its count.
+    init(requestBound request: TimeInterval) {
+        self.init(request: request, authenticate: request * 1 + 60, sync: request * 4 + 60, clock: request * 8 + 60)
+    }
+
+    /// Stage 1's page and gateway bound, 30 s.
+    static let http = HelperTimings(requestBound: 30)
 }
