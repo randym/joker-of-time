@@ -262,15 +262,14 @@ public final class HelperQueue {
     }
 
     /// Every line the helper wrote has been read. Unasked, it can answer nothing more, yet it may still be running, its
-    /// output closed: it is ended, whether a request was in flight on it, it was idle or it was stopped, and the turn it
-    /// had in flight ends now. A helper already being ended settles on its exit instead.
+    /// output closed, so it is ended, whether a request was in flight on it, it was idle or it was stopped.
     private func outputEnded(_ source: HelperProcess) {
         dispatchPrecondition(condition: .onQueue(queue))
         guard !source.isEnding else { return }
-        drop(source)
-        guard let request = inFlight, request.helper === source else { return }
-        log(.error, "the helper's output ended during \(request.id)")
-        deliver(settleHelperEnded())
+        if let request = inFlight, request.helper === source {
+            log(.error, "the helper's output ended during \(request.id), so it is ended")
+        }
+        deliver(endHelper(source))
     }
 
     private func exited(_ source: HelperProcess) {
@@ -305,7 +304,8 @@ public final class HelperQueue {
         deliver(endHelper(source))
     }
 
-    /// Stops reading it and ends it. A turn it had in flight settles on its exit, at once if it has already exited.
+    /// Stops reading it and ends it. A turn it had in flight settles on its exit, at once if it has already exited:
+    /// while it runs it may still land a click, which a sync sent to a fresh helper beside it would miss.
     private func endHelper(_ ending: HelperProcess) -> [() -> Void] {
         dispatchPrecondition(condition: .onQueue(queue))
         drop(ending)

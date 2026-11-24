@@ -10,8 +10,8 @@
 #                                exits as its input's end says, after any hold
 #   split <response>             its first 10 characters, a 0.5 s pause, then the rest
 #   hang                         no answer; it ends on terminate (and by itself after 30 s)
-#   hang-with-output-closed      no answer, and its stdout and stderr closed at once; it ends on terminate (and by
-#                                itself after 30 s)
+#   hang-with-output-closed      no answer, its stdout and stderr closed at once, and terminate ignored: only a kill
+#                                ends it (and by itself after 30 s)
 #   hang-past-terminate          ignores terminate, and its child, which ignores it too, holds stdout for 5 s
 #   die                          exits without answering
 #   die-leaving-child            exits without answering, leaving a child that holds its stdout for 5 s
@@ -61,6 +61,8 @@ act() {
             exec /bin/sleep 30
             ;;
         hang-with-output-closed)
+            # Ignored here, terminate stays ignored across the exec.
+            trap '' TERM
             exec /bin/sleep 30 >/dev/null 2>&1  # allowed: closing its stdout and stderr is the step
             ;;
         hang-past-terminate)

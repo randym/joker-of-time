@@ -49,18 +49,26 @@ final class HangTests: FakeHelperTestCase {
         XCTAssertEqual(outcome("clock-in"), .stateUnknown)
     }
 
-    /// A helper whose output ends while it keeps running is ended, and its command is state unknown. Let go running, it
-    /// would hold its browser open beside each fresh helper for the app's life.
-    func testAHelperWhoseOutputEndsWhileItRunsIsEnded() throws {
-        try startQueue(plan: ["hang-with-output-closed"])
+    /// A helper whose output ends while it runs on is ended, and its command settles, state unknown, only once it has
+    /// exited: the command waiting behind it goes to a fresh helper then, never beside it. Settled at the end of the
+    /// output, the sync owed would read the timecard while the old helper might still land its click, and a second
+    /// press could punch twice.
+    func testAHelperWhoseOutputEndsWhileItRunsIsEndedAndItsCommandSettlesOnItsExit() throws {
+        let read = timecard(in: "09:00", out: nil)
+        // The fake closes its output and ignores terminate, so only the kill a second later ends it; by itself it would
+        // run for 30 s.
+        try startQueue(plan: ["hang-with-output-closed", ok(read)])
         let clockIn = ask(.clockIn)
+        let sync = ask(.sync)
         wait(for: [clockIn], timeout: 5)
+        let firstHelper = try XCTUnwrap(pidsRead().first)
+        XCTAssertNotEqual(kill(firstHelper, 0), 0, "the clock-in settled while its helper still ran")
+        wait(for: [sync], timeout: 5)
 
         XCTAssertEqual(outcome("clock-in"), .stateUnknown)
-        let pids = pidsRead()
-        XCTAssertEqual(pids.count, 1)
-        // By itself, it would run for 30 s.
-        XCTAssertTrue(waitUntil(seconds: 3) { pids.allSatisfy { kill($0, 0) != 0 } }, "the helper is still running")
+        XCTAssertEqual(outcome("sync"), .success(read))
+        XCTAssertEqual(namesRead(), ["clock-in", "sync"])
+        XCTAssertEqual(Set(pidsRead()).count, 2)
     }
 
     /// A clock command whose helper dies: its state is unknown, the next command, a sync, pays the sync owed (one sync
