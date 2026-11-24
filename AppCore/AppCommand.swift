@@ -96,19 +96,21 @@ extension AppCommand {
 
 extension HelperOutcome {
     /// Unreachable only when the outcome's notice is CannotReachSite, even when it carries a read from before the step
-    /// that failed; reachable when it carries a read, since the site answered it; otherwise unknown.
+    /// that failed; reachable when it carries a read, since the site answered it; otherwise unknown. An unconfirmed
+    /// punch's is its follow-up sync's: that sync is the latest step, and the punch's own read comes from before it.
     var siteReachability: Bool? {
+        if case .punchUnconfirmed(_, let followUpSync) = self { return followUpSync.siteReachability }
         if notice == .cannotReachSite { return false }
         return read == nil ? nil : true
     }
 
-    /// The timecard the outcome carries: for an unconfirmed punch, its follow-up sync's, else the punch's own.
+    /// The timecard the outcome's latest step read: for an unconfirmed punch, its follow-up sync's.
     var read: Timecard? {
         switch self {
         case .success(let timecard), .failed(_, let timecard):
             return timecard
-        case .punchUnconfirmed(let timecard, let followUpSync):
-            return followUpSync.read ?? timecard
+        case .punchUnconfirmed(_, let followUpSync):
+            return followUpSync.read
         case .credentialsRequired, .stateUnknown, .cancelled:
             return nil
         // Goes with the helper process, once the app speaks to the site itself.

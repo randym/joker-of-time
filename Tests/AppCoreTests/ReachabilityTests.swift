@@ -23,10 +23,22 @@ final class ReachabilityTests: XCTestCase {
         XCTAssertEqual(
             AppCommand.clockIn.response(after: .failed(.alreadyClockedIn, read), retriesSoFar: 0).siteReachable, true
         )
-        XCTAssertEqual(
-            AppCommand.clockOut.response(after: .punchUnconfirmed(nil, followUpSync: .success(read)), retriesSoFar: 0)
-                .siteReachable,
-            true
+    }
+
+    /// After an unconfirmed punch, reachability is its follow-up sync's, the latest step. Taken from the punch's own
+    /// read, from before that sync failed, it marks the site reachable, and the punches enabled, as it stops answering.
+    func testAnUnconfirmedPunchsReachabilityIsItsFollowUpSyncs() {
+        let own = Timecards.timecard(syncedAt: "2026-11-24T00:00:10.000Z")
+        let followUp = Timecards.timecard(syncedAt: "2026-11-24T00:00:40.000Z")
+        func reachability(after followUpSync: HelperOutcome) -> Bool? {
+            AppCommand.clockOut.response(after: .punchUnconfirmed(own, followUpSync: followUpSync), retriesSoFar: 0)
+                .siteReachable
+        }
+        XCTAssertEqual(reachability(after: .failed(.timeout, nil)), false, "its follow-up couldn't reach the site")
+        XCTAssertEqual(reachability(after: .success(followUp)), true, "its follow-up read the timecard")
+        XCTAssertNil(
+            reachability(after: .failed(.unreadableTimecard, nil)),
+            "its follow-up failed otherwise: unchanged, though the punch read one"
         )
     }
 }
