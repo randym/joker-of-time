@@ -120,7 +120,6 @@ The menu bar icon shows these states:
 | **Not ready — network offline** | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/not_ready_network_offline_dark.png"><img src="docs/icons/not_ready_network_offline_light.png" alt="Wi-Fi error" width="24"/></picture> | Mac is offline; app won’t run automation until network is back |
 | **Not ready — keychain error** | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/not_ready_keychain_error_dark.png"><img src="docs/icons/not_ready_keychain_error_light.png" alt="Keychain error" width="24"/></picture> | Keychain problem; credentials can’t be loaded or saved |
 | **Not ready — cannot reach site** | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/not_ready_cannot_reach_site_dark.png"><img src="docs/icons/not_ready_cannot_reach_site_light.png" alt="Site unreachable" width="24"/></picture> | King of Time site can’t be reached from this Mac |
-| **Not ready — other** | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/not_ready_other_dark.png"><img src="docs/icons/not_ready_other_light.png" alt="Generic not-ready" width="24"/></picture> | Helper not found or other preflight failure; see alert for details |
 
 If everything is working properly, you’ll forget this app exists—which is exactly the point.
 

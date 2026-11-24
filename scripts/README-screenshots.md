@@ -61,7 +61,6 @@ Screenshots are saved with consistent naming:
 - `login-failed.png` - Login failed alert
 - `network-offline.png` - Network offline alert
 - `cannot-reach-site.png` - Cannot reach site alert
-- `node-not-found.png` - Node.js not found alert
 - `something-went-wrong.png` - Something went wrong alert
 
 ## Troubleshooting

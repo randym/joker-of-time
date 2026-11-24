@@ -231,7 +231,6 @@ final class SessionManager: NSObject, ObservableObject {
     enum TestAlertKind: String, CaseIterable {
         case networkOffline
         case cannotReachSite
-        case nodeNotFound
         case loginFailed
         case somethingWrong
         case alreadyClockedIn
@@ -254,7 +253,6 @@ final class SessionManager: NSObject, ObservableObject {
         switch kind {
         case .networkOffline: NetworkOffline.present()
         case .cannotReachSite: CannotReachSite.present()
-        case .nodeNotFound: NodeNotFound.present()
         case .loginFailed: LoginFailed.present()
         case .somethingWrong: SomethingWentWrong.present()
         case .alreadyClockedIn: AlreadyClockedIn.present()
@@ -287,7 +285,6 @@ final class SessionManager: NSObject, ObservableObject {
         case loginFailed = "login-failed"
         case networkOffline = "network-offline"
         case cannotReachSite = "cannot-reach-site"
-        case nodeNotFound = "node-not-found"
         case somethingWentWrong = "something-went-wrong"
     }
 
@@ -307,7 +304,6 @@ final class SessionManager: NSObject, ObservableObject {
         case .loginFailed: LoginFailed.present()
         case .networkOffline: NetworkOffline.present()
         case .cannotReachSite: CannotReachSite.present()
-        case .nodeNotFound: NodeNotFound.present()
         case .somethingWentWrong: SomethingWentWrong.present()
         }
     }

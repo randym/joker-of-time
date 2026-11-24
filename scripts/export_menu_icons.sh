@@ -39,7 +39,6 @@ let icons: [(String, String)] = [
   ("not_ready_cannot_reach_site", "mappin.slash.circle"),
   ("not_ready_keychain_error", "person.crop.circle.badge.exclamationmark"),
   ("not_ready_network_offline", "wifi.exclamationmark.circle"),
-  ("not_ready_other", "circle.slash"),
   ("syncing_fetching_timecard", "progress.indicator"),
   ("working_clocked_in", "clock.fill"),
 ]

@@ -12,7 +12,6 @@
 "status.idle" = "待機中";
 "status.not_ready" = "準備中";
 "status.syncing" = "同期中…";
-"status.over_planned" = "超過中";
 "status.fetching" = "取得中…";
 "status.done_for_day" = "完了";
 "status.working_day_done" = "稼働日・完了";
@@ -23,7 +22,6 @@
 "status.clocked_in" = "出勤中";
 "status.not_clocked_in" = "未出勤";
 "status.day_type_not_fetched" = "%@・稼働日確認中…";
-"status.hours_worked" = "%d時間 %d分";
 
 /* Today summary */
 "status.today_not_clocked_in" = "未出勤";
@@ -31,13 +29,10 @@
 "status.today_est_suffix" = "予定";
 
 /* Preflight (not ready reasons) */
-"preflight.not_ready" = "準備中";
 "preflight.network_offline" = "オフライン";
-"preflight.node_not_found" = "Node なし";
 "preflight.keychain_error" = "キーチェーン不調";
 "preflight.credentials_required" = "認証情報が必要";
 "preflight.cannot_reach_site" = "サイト未到達";
-"preflight.unknown" = "準備できません";
 
 /* Alerts */
 "alert.already_clocked_in.title" = "すでに出勤済み";
@@ -69,15 +64,11 @@
 "alert.something_wrong.title" = "何か変わりました";
 "alert.something_wrong.message" = "サイトを読み取れません。仕様変更の可能性があります。";
 
-"alert.node_not_found.title" = "Node.js が見つかりません";
-"alert.node_not_found.message" = "自動処理に Node.js が必要です。Node.js をインストールして、アプリを再起動してください。";
-
 "alert.punch_unconfirmed.title" = "打刻を確認できません";
 "alert.punch_unconfirmed.message" = "打刻が記録されたかどうか確認できませんでした。もう一度打刻する前に、King of Time のサイトでタイムカードを確認してください。";
 "alert.punch_unconfirmed.timecard" = "現在のタイムカード: 出勤 %@、退勤 %@";
 
 "alert.ok" = "OK";
-"alert.error_icon" = "エラー";
 
 /* Stop-work dialog */
 "stop_work.critical.title" = "終わり。";
@@ -119,7 +110,6 @@
 "about.version" = "Version %@ (%@)";
 "about.build" = "Build %@";
 "about.os" = "macOS %@";
-"about.node" = "Node %@";
 "about.status" = "Status・%@";
 "about.host" = "Host・%@";
 "about.logged_in_as" = "Login・%@";
@@ -137,17 +127,6 @@
 "credentials.error.not_allowed" = "このビルドではキーチェーンにアクセスできません。";
 "credentials.error.unavailable" = "キーチェーンを利用できません。再インストールをお試しください。";
 
-/* Errors (automation / timecard) */
-"error.daemon_no_response" = "応答なし。もう一度。";
-"error.daemon_no_timecard" = "タイムカード取得失敗。同期を試してください。";
-"error.automation_not_found" = "自動処理が見つかりません。";
-"error.no_credentials" = "認証情報がありません。";
-"error.node_not_resolved" = "Node が解決できません。";
-"error.no_stdout" = "ステータス出力なし。";
-"error.try_sync" = "同期を試してください。";
-"error.clock_in_failed" = "出勤失敗。";
-"error.clock_out_failed" = "退勤失敗。";
-
 /* Settings */
 "settings.title" = "設定";
 "settings.subtitle" = "Mac での動作をここで設定します。";
@@ -155,14 +134,6 @@
 "settings.section.automation" = "自動化";
 "settings.section.app" = "アプリ";
 "settings.diagnostics" = "診断";
-
-"settings.kot" = "King of Time";
-"settings.url" = "URL";
-"settings.url_invalid" = "URL が正しくありません。";
-"settings.url_use_https" = "本番は HTTPS です。";
-
-"settings.node" = "Node";
-"settings.node_path" = "Node の場所";
 
 "settings.credentials_help" = "キーチェーンに保存されます。";
 

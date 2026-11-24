@@ -12,7 +12,6 @@
 "status.idle" = "Idle";
 "status.not_ready" = "Not ready";
 "status.syncing" = "Syncing…";
-"status.over_planned" = "Over hours";
 "status.fetching" = "Fetching…";
 "status.done_for_day" = "Done";
 "status.working_day_done" = "Working day · Done";
@@ -23,7 +22,6 @@
 "status.clocked_in" = "Clocked in";
 "status.not_clocked_in" = "Not clocked in";
 "status.day_type_not_fetched" = "%@ · Checking day type…";
-"status.hours_worked" = "%dh %dm";
 
 /* Today summary */
 "status.today_not_clocked_in" = "Not clocked in";
@@ -31,13 +29,10 @@
 "status.today_est_suffix" = "est.";
 
 /* Preflight */
-"preflight.not_ready" = "Not ready";
 "preflight.network_offline" = "Offline";
-"preflight.node_not_found" = "Node missing";
 "preflight.keychain_error" = "Keychain issue";
 "preflight.credentials_required" = "Credentials required";
 "preflight.cannot_reach_site" = "Site unreachable";
-"preflight.unknown" = "Not ready";
 
 /* Alerts */
 "alert.already_clocked_in.title" = "Already clocked in";
@@ -65,15 +60,11 @@
 "alert.something_wrong.title" = "Something changed";
 "alert.something_wrong.message" = "We can't read the site anymore. It may have changed.";
 
-"alert.node_not_found.title" = "Node.js not found";
-"alert.node_not_found.message" = "Automation needs Node.js. Install Node.js, then restart the app.";
-
 "alert.punch_unconfirmed.title" = "Punch not confirmed";
 "alert.punch_unconfirmed.message" = "Your punch may or may not have been recorded. Check your timecard on the King of Time site before punching again.";
 "alert.punch_unconfirmed.timecard" = "Timecard now: in %@, out %@";
 
 "alert.ok" = "OK";
-"alert.error_icon" = "Error";
 
 /* Stop-work dialog */
 "stop_work.critical.title" = "Stop.";
@@ -119,7 +110,6 @@
 "about.version" = "Version %@ (%@)";
 "about.build" = "Build %@";
 "about.os" = "macOS %@";
-"about.node" = "Node %@";
 "about.status" = "Status · %@";
 "about.host" = "Host · %@";
 "about.logged_in_as" = "Logged in as %@";
@@ -139,17 +129,6 @@
 "credentials.error.not_allowed" = "Keychain access not allowed for this build.";
 "credentials.error.unavailable" = "Keychain unavailable. Try reinstalling.";
 
-/* Errors */
-"error.daemon_no_response" = "No response. Try again.";
-"error.daemon_no_timecard" = "Invalid timecard. Try Sync.";
-"error.automation_not_found" = "Automation not found.";
-"error.no_credentials" = "No credentials stored.";
-"error.node_not_resolved" = "Node not resolved.";
-"error.no_stdout" = "No output from status check.";
-"error.try_sync" = "Try Sync.";
-"error.clock_in_failed" = "Clock-in failed.";
-"error.clock_out_failed" = "Clock-out failed.";
-
 /* Settings */
 "settings.title" = "Settings";
 "settings.subtitle" = "Control how Joker of Time runs on your Mac.";
@@ -158,14 +137,6 @@
 "settings.section.automation" = "Automation";
 "settings.section.app" = "App";
 "settings.diagnostics" = "Diagnostics";
-
-"settings.kot" = "King of Time";
-"settings.url" = "URL";
-"settings.url_invalid" = "Invalid URL.";
-"settings.url_use_https" = "Use HTTPS in production.";
-
-"settings.node" = "Node";
-"settings.node_path" = "Node location";
 
 "settings.credentials_help" = "Stored securely in your keychain.";
 

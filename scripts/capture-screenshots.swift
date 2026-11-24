@@ -27,7 +27,6 @@ enum ScreenshotDialogKind: String, CaseIterable {
     case loginFailed = "login-failed"
     case networkOffline = "network-offline"
     case cannotReachSite = "cannot-reach-site"
-    case nodeNotFound = "node-not-found"
     case somethingWentWrong = "something-went-wrong"
 }
 
@@ -1397,7 +1396,6 @@ if args.count > 1 {
         print("  - about")
         print("\nExamples:")
         print("  \(args[0])                    # Capture all screenshots")
-        print("  \(args[0]) node-not-found      # Capture only node-not-found dialog")
         print("  \(args[0]) settings            # Capture only Settings window")
         exit(0)
     } else {
