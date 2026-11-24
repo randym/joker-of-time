@@ -21,8 +21,8 @@ const DEFAULTS = {
   // without, yesterday shows as the month's other days do. With `periodBeginsToday`, the admin side's period begins
   // today, as on a period's first day, and yesterday is on the period before.
   timecard: { workingDay: true, startTime: null, endTime: null },
-  // One of FAULTS, or null.
-  fault: { fault: null },
+  // One of FAULTS, or null; with admin-timecard-oversized, the bytes it pads the timecard by.
+  fault: { fault: null, paddingBytes: 0 },
 };
 
 const FAULTS = [
@@ -52,6 +52,7 @@ const FAULTS = [
   "admin-form-served-back",
   "admin-timecard-404",
   "admin-timecard-held",
+  "admin-timecard-oversized",
   "recorder-needs-password",
   "recorder-needs-camera",
 ];

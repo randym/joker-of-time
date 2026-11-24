@@ -11,6 +11,10 @@ final class SiteConnection {
         let text: String
     }
 
+    /// The most of a body read, 8 MB: about thirty times the largest page the site serves (a month's timecard, 277 KB,
+    /// saved), which grows by rows, not by orders. A body past it is not held whole, copied or parsed.
+    static let bodyCap = 8 * 1024 * 1024
+
     /// What Safari sends with each request, asking for pages in English: the session-expired dialog is read in English.
     private static let browserHeaders = [
         "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) "
@@ -70,19 +74,34 @@ final class SiteConnection {
             request.setValue(value, forHTTPHeaderField: name)
         }
         let redirects = RedirectGuard(site: site, follows: followingRedirects)
-        let (body, response): (Data, URLResponse)
+        let (bytes, response): (URLSession.AsyncBytes, URLResponse)
         do {
-            (body, response) = try await session.data(for: request, delegate: redirects)
+            (bytes, response) = try await session.bytes(for: request, delegate: redirects)
         } catch {
             throw Self.failure(for: error)
         }
         if redirects.refusedOne { throw followingRedirects ? SiteFailure.insecureURL : SiteFailure.unexpectedAnswer }
         guard let answer = response as? HTTPURLResponse else { throw SiteFailure.unexpectedAnswer }
         try Self.check(answer.statusCode)
-        guard let text = String(data: body, encoding: Self.encoding(named: answer.textEncodingName)) else {
+        guard let body = try await Self.body(of: bytes),
+              let text = String(data: body, encoding: Self.encoding(named: answer.textEncodingName)) else {
             throw SiteFailure.unexpectedAnswer
         }
         return Answer(url: answer.url ?? url, text: text)
+    }
+
+    /// The body as it comes, up to the cap: nil past it, the rest never read.
+    private static func body(of bytes: URLSession.AsyncBytes) async throws -> Data? {
+        var body = Data()
+        do {
+            for try await byte in bytes {
+                guard body.count < bodyCap else { return nil }
+                body.append(byte)
+            }
+        } catch {
+            throw failure(for: error)
+        }
+        return body
     }
 
     /// A transport error as a failure: a timeout, or no answer, which never left only when the request provably wasn't

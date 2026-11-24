@@ -9,6 +9,7 @@
  *   node scripts/write-remote-emulator-state.js yesterday <startHH:mm> [endHH:mm] | none
  *   node scripts/write-remote-emulator-state.js period month|begins-today
  *   node scripts/write-remote-emulator-state.js fault <fault>|none
+ *   node scripts/write-remote-emulator-state.js fault admin-timecard-oversized <padding bytes>
  */
 "use strict";
 
@@ -23,6 +24,7 @@ const USAGE = [
   "  yesterday <startHH:mm> [endHH:mm] | none",
   "  period month | begins-today",
   `  fault ${state.FAULTS.join(" | ")} | none`,
+  "  fault admin-timecard-oversized <padding bytes>",
 ].join("\n");
 
 function fail(message) {
@@ -58,7 +60,7 @@ function main() {
       break;
     case "fault":
       if (value !== "none" && !state.FAULTS.includes(value)) fail(`Unknown fault: ${value}`);
-      state.write("fault", { fault: value === "none" ? null : value });
+      state.write("fault", { fault: value === "none" ? null : value, paddingBytes: Number(times[0] || 0) });
       break;
     default:
       fail(`Unknown command: ${command}`);

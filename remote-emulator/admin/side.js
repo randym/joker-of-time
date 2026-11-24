@@ -102,7 +102,8 @@ function menu() {
   return `<table class="htBlock-header_menuBody_inner"><tr><td><a href="${link}">タイムカード</a></td></tr></table>`;
 }
 
-function serveTimecard(response, period) {
+// The timecard, padded by a comment of the bytes given, to answer past a client's cap on a body.
+function serveTimecard(response, period, paddingBytes = 0) {
   const today = new Date();
   const timecard = state.read("timecard");
   const [first, last] = rows.periods(today, timecard)[period];
@@ -110,7 +111,8 @@ function serveTimecard(response, period) {
   const year = String(first.getFullYear());
   const month = String(first.getMonth() + 1);
   const shown = rows.periodRows(first, last, today, timecard);
-  serve(response, page("timecard", { menu: menu(), id: session.id, key, value, year, month, rows: shown }));
+  const text = page("timecard", { menu: menu(), id: session.id, key, value, year, month, rows: shown });
+  serve(response, paddingBytes ? `${text}<!--${"x".repeat(paddingBytes)}-->` : text);
 }
 
 // The site's address sends the browser on to the login host, as s3.ta sends it to login.ta.
@@ -174,6 +176,7 @@ function timecardByLink(request, response, url, port) {
   if (fault === "admin-page-expired") return serveExpired(request, response);
   if (fault === "admin-form-served-back") return serveSignInForm(response, port);
   if (fault === "admin-timecard-held") return undefined;
+  if (fault === "admin-timecard-oversized") return serveTimecard(response, "current", state.read("fault").paddingBytes);
   if (fault === "admin-timecard-404") {
     response.writeHead(404, PAGE_HEADERS);
     return response.end("<!DOCTYPE html><title>404</title><h1>404</h1>");

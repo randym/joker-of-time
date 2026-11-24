@@ -179,6 +179,17 @@ final class DriverTests: RemoteEmulatorTestCase {
         XCTAssertEqual(mockSaid("gateway punch (redirected)"), 1)
     }
 
+    /// An answer whose body runs past the cap is an unexpected answer at its step, the rest never read: unbounded, a
+    /// body is held whole in memory, then copied and parsed whole.
+    func testABodyPastTheCapIsAnUnexpectedAnswer() async throws {
+        try mockState("fault", "admin-timecard-oversized", String(SiteConnection.bodyCap + 1))
+        let (driver, _) = driver()
+        _ = await driver.answer(.authenticate, with: Self.credentials)
+        let answer = await driver.answer(.sync, with: Self.credentials)
+
+        XCTAssertEqual(answer, .failed(.unknown, nil))
+    }
+
     /// A clock-in past its deadline sends no punch: the queue cancels its Task, and a cancelled one sends nothing more.
     func testAClockInPastItsDeadlineSendsNoPunch() throws {
         try mockState("timecard", "working-not-clocked-in")
