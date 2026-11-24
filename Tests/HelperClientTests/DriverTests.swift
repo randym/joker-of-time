@@ -1,0 +1,176 @@
+import XCTest
+@testable import HelperClient
+
+/// The HTTP driver against the mock King of Time (requirement 23): each command over the wire, as the site answers.
+final class DriverTests: RemoteEmulatorTestCase {
+    /// A sync signs in to the admin form and reads today's row: the form found past the redirect to the login host, its
+    /// cookie kept for that host, the 307 posted again to the host that opens the session, and the timecard reached by
+    /// the menu's link. A hop missed, and every sync is signed out.
+    func testASyncSignsInToTheAdminFormAndReadsTodaysRow() async throws {
+        try mockState("timecard", "clocked-in", "09:00")
+        let (driver, _) = driver()
+        let signedIn = await driver.answer(.authenticate, with: Self.credentials)
+        let synced = await driver.answer(.sync, with: Self.credentials)
+
+        XCTAssertEqual(signedIn, .ok(nil))
+        guard case .ok(let timecard?) = synced else { return XCTFail("\(synced)") }
+        XCTAssertEqual(timecard.clockedInAt, "09:00")
+        XCTAssertNil(timecard.clockedOutAt)
+        XCTAssertEqual(mockSaid("admin sign-in posted again accepted"), 1)
+        XCTAssertEqual(mockSaid("admin timecard"), 1)
+    }
+
+    /// A password with reserved and non-ASCII characters signs in on the gateway and the admin form: both are posted
+    /// form-encoded, and a byte encoded otherwise is a refused password, and a lockout.
+    func testAPasswordWithReservedAndNonASCIICharactersSignsInOnBoth() async throws {
+        let password = "p@ss w&rd=+%/日本"
+        try mockState("password", password)
+        let credentials = HelperCredentials(login: Self.credentials.login, password: password, browserID: "browser-5c1d")
+        let (driver, _) = driver()
+        let signedIn = await driver.answer(.authenticate, with: credentials)
+        let synced = await driver.answer(.sync, with: credentials)
+
+        XCTAssertEqual(signedIn, .ok(nil))
+        guard case .ok(_?) = synced else { return XCTFail("\(synced)") }
+    }
+
+    /// A clock-in is punched once, and confirmed by the timecard read after it.
+    func testAClockInIsPunchedAndConfirmed() async throws {
+        try mockState("timecard", "working-not-clocked-in")
+        let (driver, _) = driver()
+        _ = await driver.answer(.authenticate, with: Self.credentials)
+        let answer = await driver.answer(.clockIn, with: Self.credentials)
+
+        guard case .ok(let timecard?) = answer else { return XCTFail("\(answer)") }
+        XCTAssertNotNil(timecard.clockedInAt)
+        XCTAssertEqual(mockSaid("gateway punch"), 1)
+    }
+
+    /// A clock-in refused by the timecard sends no punch.
+    func testARefusedClockInSendsNoPunch() async throws {
+        try mockState("timecard", "clocked-in", "09:00")
+        let (driver, _) = driver()
+        _ = await driver.answer(.authenticate, with: Self.credentials)
+        let answer = await driver.answer(.clockIn, with: Self.credentials)
+
+        guard case .failed(.alreadyClockedIn, let timecard?) = answer else { return XCTFail("\(answer)") }
+        XCTAssertEqual(timecard.clockedInAt, "09:00")
+        XCTAssertEqual(mockSaid("gateway punch"), 0)
+    }
+
+    /// On a period's first day, a clock-out with no clock-in today reads yesterday from the previous period, by the
+    /// page's own form, before the punch and after it: a shift open since yesterday is closed, and confirmed there.
+    func testAClockOutOnAPeriodsFirstDayReadsYesterdayFromThePreviousPeriod() async throws {
+        try mockState("timecard", "working-not-clocked-in")
+        try mockState("yesterday", "22:00")
+        try mockState("period", "begins-today")
+        let (driver, _) = driver()
+        _ = await driver.answer(.authenticate, with: Self.credentials)
+        let answer = await driver.answer(.clockOut, with: Self.credentials)
+
+        guard case .ok(_?) = answer else { return XCTFail("\(answer)") }
+        XCTAssertEqual(mockSaid("admin previous period"), 2)
+        XCTAssertEqual(mockSaid("gateway punch"), 1)
+    }
+
+    /// A recorder that asks of a punch a password or a photo gets no punch.
+    func testARecorderAskingWhatTheAppCantGiveGetsNoPunch() async throws {
+        for fault in ["recorder-needs-password", "recorder-needs-camera"] {
+            try mockState("timecard", "working-not-clocked-in")
+            try mockState("fault", fault)
+            let (driver, _) = driver()
+            _ = await driver.answer(.authenticate, with: Self.credentials)
+            let answer = await driver.answer(.clockIn, with: Self.credentials)
+
+            guard case .failed(.unknown, _?) = answer else { return XCTFail("\(fault): \(answer)") }
+        }
+        XCTAssertEqual(mockSaid("gateway punch"), 0)
+    }
+
+    /// A punch sent and never answered is punch_unconfirmed, with no timecard: it may have landed.
+    func testAHeldPunchIsUnconfirmed() async throws {
+        try mockState("timecard", "working-not-clocked-in")
+        try mockState("fault", "punch-held")
+        let (driver, _) = driver(bound: 2)
+        _ = await driver.answer(.authenticate, with: Self.credentials)
+        let answer = await driver.answer(.clockIn, with: Self.credentials)
+
+        XCTAssertEqual(answer, .failed(.punchUnconfirmed, nil))
+    }
+
+    /// Each signed-out shape (requirement 15): the session-expired page, in the English the driver asks for, and the
+    /// sign-in form served back for the timecard are a sign-in asked; the admin form refusing the credentials is a
+    /// refusal, after one post of the password.
+    func testEachSignedOutShape() async throws {
+        let shapes: [(String, HelperErrorCode)] = [
+            ("admin-page-expired", .authenticationRequired), ("admin-form-served-back", .authenticationRequired),
+            ("admin-sign-in-refused", .invalidCredentials),
+        ]
+        for (fault, code) in shapes {
+            try mockState("fault", fault)
+            let (driver, _) = driver()
+            _ = await driver.answer(.authenticate, with: Self.credentials)
+            let answer = await driver.answer(.sync, with: Self.credentials)
+
+            XCTAssertEqual(answer, .failed(code, nil), fault)
+        }
+        XCTAssertEqual(mockSaid("admin sign-in refused"), 1, "the password posted to the refusing form once")
+    }
+
+    /// Each HTTP failure's code (requirement 16): no connection, a request past its bound, and a 404.
+    func testEachHTTPFailuresCode() async throws {
+        let nowhere = try SiteAddresses(
+            recorder: URL(string: "http://127.0.0.1:1/recorder/")!, admin: URL(string: "http://127.0.0.1:1/admin")!
+        )
+        let unreachable = await HTTPSiteDriver(site: nowhere, bound: 5, log: { _, _ in }).answer(.authenticate, with: Self.credentials)
+        XCTAssertEqual(unreachable, .failed(.siteUnreachable, nil))
+
+        for (fault, code, bound) in [("admin-timecard-held", HelperErrorCode.timeout, 1.0), ("admin-timecard-404", .notFound, 5)] {
+            try mockState("fault", fault)
+            let (driver, _) = driver(bound: bound)
+            _ = await driver.answer(.authenticate, with: Self.credentials)
+            let answer = await driver.answer(.sync, with: Self.credentials)
+
+            XCTAssertEqual(answer, .failed(code, nil), fault)
+        }
+    }
+
+    /// A redirect to, or a form posting to, an address neither https nor the mock's is refused before anything is
+    /// sent there (requirement 18): the password and the session would cross it in the clear.
+    func testAnInsecureRedirectOrFormActionIsRefusedBeforeASend() async throws {
+        for fault in ["admin-redirect-insecure", "admin-form-action-insecure"] {
+            try mockState("fault", fault)
+            let (driver, _) = driver()
+            _ = await driver.answer(.authenticate, with: Self.credentials)
+            let answer = await driver.answer(.sync, with: Self.credentials)
+
+            XCTAssertEqual(answer, .failed(.unknown, nil), fault)
+        }
+        XCTAssertEqual(mockSaid("admin sign-in accepted") + mockSaid("admin sign-in refused"), 0)
+    }
+
+    /// A clock-in past its deadline sends no punch: the queue cancels its Task, and a cancelled one sends nothing more.
+    func testAClockInPastItsDeadlineSendsNoPunch() throws {
+        try mockState("timecard", "working-not-clocked-in")
+        try mockState("fault", "admin-timecard-held")
+        let queue = HelperQueue<String>(
+            site: site, timings: HelperTimings(request: 30, authenticate: 5, sync: 5, clock: 1.5),
+            credentials: { Self.credentials }, log: { _, _ in }, onEvent: { _ in }
+        )
+        let answered = expectation(description: "clock-in answered")
+        var heard: HelperOutcome?
+        queue.run(.clockIn, for: "clock-in") { outcome, _ in
+            heard = outcome
+            answered.fulfill()
+        }
+        wait(for: [answered], timeout: 10)
+        try mockState("fault", "none")
+        let later = expectation(description: "nothing more")
+        later.isInverted = true
+        wait(for: [later], timeout: 2)
+        queue.stop()
+
+        XCTAssertEqual(heard, .stateUnknown)
+        XCTAssertEqual(mockSaid("gateway punch"), 0)
+    }
+}

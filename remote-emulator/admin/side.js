@@ -1,0 +1,206 @@
+"use strict";
+
+/**
+ * The mock's admin side, its pages made up in the structure of the saved ones (mock-site/reference/), no value of
+ * theirs copied. The sign-in form is served on a second loopback name, localhost, as the real one is on login.ta beside
+ * s3.ta, so cookies are kept per host. Its post is answered 307 back to 127.0.0.1 with the session in the address (a
+ * 32-character id and a random pair), and must be posted there again. Each page then carries a new pair in its links
+ * and forms, and only the latest is taken: the real site may refuse a link followed twice. Each step is logged as
+ * "[remote-emulator] admin <step>".
+ */
+const crypto = require("crypto");
+const fs = require("fs");
+const path = require("path");
+const state = require("../state");
+const rows = require("../rows");
+
+const TIMECARD_PAGE_ID = "/working/monthly_individual_working_list";
+const SIGN_IN_HIDDEN_FIELDS = { page_id: "/login/login_form", action_id: "1", call_from: "login_form" };
+const PAGE_HEADERS = { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" };
+const LETTERS_AND_DIGITS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+
+// The cookies the sign-in form gave on the login host, and the session its accepted post opened.
+const signInCookies = new Set();
+let session = null;
+
+function random(length, characters = "0123456789abcdef") {
+  return Array.from(crypto.randomBytes(length), (byte) => characters[byte % characters.length]).join("");
+}
+
+function log(step) {
+  console.log(`[remote-emulator] admin ${step}`);
+}
+
+function page(name, values) {
+  let text = fs.readFileSync(path.join(__dirname, `${name}.html`), "utf8");
+  for (const [key, value] of Object.entries(values)) text = text.split(`{{${key}}}`).join(value);
+  return text;
+}
+
+function serve(response, text, headers = {}) {
+  response.writeHead(200, { ...PAGE_HEADERS, ...headers });
+  response.end(text);
+}
+
+function cookie(request, name) {
+  const pairs = (request.headers.cookie || "").split(";").map((pair) => pair.trim().split("="));
+  const found = pairs.find(([key]) => key === name);
+  return found ? found[1] : undefined;
+}
+
+function readFields(request) {
+  return new Promise((resolve) => {
+    let body = "";
+    request.on("data", (chunk) => (body += chunk));
+    request.on("end", () => resolve(new URLSearchParams(body)));
+  });
+}
+
+function serveSignInForm(response, port, warning = "") {
+  // An action neither https nor this machine's by the app's rule: 127.0.0.2 is the system's own loopback, so nothing
+  // would leave the machine even if the app let it go.
+  const host = state.read("fault").fault === "admin-form-action-insecure" ? "127.0.0.2" : "localhost";
+  const given = random(16);
+  signInCookies.add(given);
+  const text = page("sign-in", { action: `http://${host}:${port}/admin`, warning });
+  serve(response, text, { "Set-Cookie": `login_session=${given}; Path=/; HttpOnly` });
+}
+
+// In English only when the request asks for it, as the real site.
+function serveExpired(request, response) {
+  const english = /^en\b/.test(request.headers["accept-language"] || "");
+  const message = english
+    ? "Your session has expired. Please sign in again."
+    : "セッションの有効期限が切れました。もう一度ログインしてください。";
+  serve(response, page("session-expired", { message }));
+}
+
+/** The post carries what the served form sends: an account, and its hidden fields as served, page_id twice. */
+function isSignInAsServed(fields) {
+  if (!fields.get("login_id") || fields.getAll("page_id").length !== 2) return false;
+  return Object.entries(SIGN_IN_HIDDEN_FIELDS).every(
+    ([name, value]) => fields.has(name) && fields.getAll(name).every((sent) => sent === value)
+  );
+}
+
+function credentialsAccepted(fields) {
+  const { password } = state.read("password");
+  return state.read("credentials").valid && (password === null || fields.get("login_password") === password);
+}
+
+function newPair() {
+  session.pair = { key: random(8, LETTERS_AND_DIGITS), value: random(16, LETTERS_AND_DIGITS) };
+  return session.pair;
+}
+
+function menu() {
+  const { key, value } = session.pair;
+  const link = `/admin/${session.id}?page_id=${TIMECARD_PAGE_ID}&amp;${key}=${value}`;
+  return `<table class="htBlock-header_menuBody_inner"><tr><td><a href="${link}">タイムカード</a></td></tr></table>`;
+}
+
+function serveTimecard(response, period) {
+  const today = new Date();
+  const timecard = state.read("timecard");
+  const [first, last] = rows.periods(today, timecard)[period];
+  const { key, value } = newPair();
+  const year = String(first.getFullYear());
+  const month = String(first.getMonth() + 1);
+  const shown = rows.periodRows(first, last, today, timecard);
+  serve(response, page("timecard", { menu: menu(), id: session.id, key, value, year, month, rows: shown }));
+}
+
+// The site's address sends the browser on to the login host, as s3.ta sends it to login.ta.
+function openAdmin(request, response, url, port) {
+  if (url.hostname === "localhost") {
+    log("sign-in form");
+    return serveSignInForm(response, port);
+  }
+  const host = state.read("fault").fault === "admin-redirect-insecure" ? "127.0.0.2" : "localhost";
+  log("sent on to the login host");
+  response.writeHead(302, { Location: `http://${host}:${port}/admin`, "Cache-Control": "no-store" });
+  response.end();
+}
+
+async function signIn(request, response, port) {
+  const fields = await readFields(request);
+  const refused =
+    !signInCookies.has(cookie(request, "login_session")) ||
+    !isSignInAsServed(fields) ||
+    state.read("fault").fault === "admin-sign-in-refused" ||
+    !credentialsAccepted(fields);
+  if (refused) {
+    log("sign-in refused");
+    return serveSignInForm(response, port, "ログインIDまたはパスワードが正しくありません。");
+  }
+  session = { id: random(32), cookie: random(24), pair: null, signIn: fields.toString() };
+  const { key, value } = newPair();
+  log("sign-in accepted");
+  // As the real site: a 307 to the host that opens the session, so the browser posts the same fields there again.
+  const location = `http://127.0.0.1:${port}/admin/${session.id}?${key}=${value}`;
+  response.writeHead(307, { Location: location, "Cache-Control": "no-store" });
+  response.end();
+}
+
+function signInPostedAgain(request, response, url, fields) {
+  const { key, value } = session.pair;
+  if (url.searchParams.get(key) !== value || fields.toString() !== session.signIn) {
+    log("sign-in posted again refused");
+    return serveExpired(request, response);
+  }
+  log("sign-in posted again accepted");
+  newPair();
+  serve(response, page("top", { menu: menu() }), { "Set-Cookie": `admin_session=${session.cookie}; Path=/; HttpOnly` });
+}
+
+function timecardByLink(request, response, url, port) {
+  const { key, value } = session.pair;
+  if (cookie(request, "admin_session") !== session.cookie) {
+    log("timecard without the session's cookie");
+    return serveSignInForm(response, port);
+  }
+  if (url.searchParams.get("page_id") !== TIMECARD_PAGE_ID || url.searchParams.get(key) !== value) {
+    log("timecard by a link not the latest");
+    return serveExpired(request, response);
+  }
+  const fault = state.read("fault").fault;
+  log(`timecard${fault && fault.startsWith("admin-") ? ` (${fault})` : ""}`);
+  if (fault === "admin-page-expired") return serveExpired(request, response);
+  if (fault === "admin-form-served-back") return serveSignInForm(response, port);
+  if (fault === "admin-timecard-held") return undefined;
+  if (fault === "admin-timecard-404") {
+    response.writeHead(404, PAGE_HEADERS);
+    return response.end("<!DOCTYPE html><title>404</title><h1>404</h1>");
+  }
+  return serveTimecard(response, "current");
+}
+
+function previousPeriod(request, response, fields) {
+  const { key, value } = session.pair;
+  const asServed = fields.get(key) === value && fields.get("page_id") === TIMECARD_PAGE_ID && fields.has("year");
+  if (cookie(request, "admin_session") !== session.cookie || !asServed) {
+    log("previous period refused");
+    return serveExpired(request, response);
+  }
+  log("previous period");
+  return serveTimecard(response, "previous");
+}
+
+/** Answers a request for /admin or under it. */
+async function handle(request, response, port) {
+  const url = new URL(request.url || "/", `http://${request.headers.host}`);
+  if (url.pathname === "/admin") {
+    if (request.method === "GET") return openAdmin(request, response, url, port);
+    if (request.method === "POST" && url.hostname === "localhost") return signIn(request, response, port);
+  }
+  if (!session || url.pathname !== `/admin/${session.id}`) {
+    log("a session not open");
+    return serveExpired(request, response);
+  }
+  if (request.method === "GET") return timecardByLink(request, response, url, port);
+  const fields = await readFields(request);
+  if (fields.has("login_id")) return signInPostedAgain(request, response, url, fields);
+  return previousPeriod(request, response, fields);
+}
+
+module.exports = { handle };

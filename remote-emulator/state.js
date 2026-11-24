@@ -13,10 +13,13 @@ const DIRECTORY = process.env.MOCK_STATE_DIR ? path.resolve(process.env.MOCK_STA
 const DEFAULTS = {
   // Whether the gateway accepts the recorder's saved sign-in on load; a successful sign-in sets it.
   authentication: { authenticated: false },
-  // Whether the gateway accepts the ID and password at sign-in.
+  // Whether the gateway and the admin form accept the ID and password at sign-in.
   credentials: { valid: true },
+  // The password both sign-ins must match, or null for any.
+  password: { password: null },
   // Today's row. With `yesterday` ({ startTime, endTime }), yesterday's row too, as a shift past midnight leaves it;
-  // without, yesterday shows as the month's other days do.
+  // without, yesterday shows as the month's other days do. With `periodBeginsToday`, the admin side's period begins
+  // today, as on a period's first day, and yesterday is on the period before.
   timecard: { workingDay: true, startTime: null, endTime: null },
   // One of FAULTS, or null.
   fault: { fault: null },
@@ -40,6 +43,15 @@ const FAULTS = [
   "timecard-session-expired",
   "timecard-session-expired-over-table",
   "timecard-other-dialog",
+  "admin-redirect-insecure",
+  "admin-form-action-insecure",
+  "admin-sign-in-refused",
+  "admin-page-expired",
+  "admin-form-served-back",
+  "admin-timecard-404",
+  "admin-timecard-held",
+  "recorder-needs-password",
+  "recorder-needs-camera",
 ];
 
 const TIMECARD_STATES = ["not-working", "working-not-clocked-in", "clocked-in", "clocked-out"];

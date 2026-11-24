@@ -1,16 +1,19 @@
 #!/usr/bin/env node
 /**
  * Serves remote-emulator, the local stand-in for King of Time: the recorder (My Recorder) at /recorder/, its gateway,
- * and the timecard its menu leads to, answering as the real recorder's script expects
+ * the timecard its menu leads to, and the admin side at /admin (remote-emulator/admin/side.js), answering as the real recorder's script expects
  * (mock-site/reference/js/main.min.js). State comes from remote-emulator/state.js; each gateway request is logged as
  * "[remote-emulator] gateway <kind>", which scripts/check-helper.js reads. Dev and checks only.
  */
 "use strict";
 
+const crypto = require("crypto");
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
 const state = require("../remote-emulator/state");
+const rows = require("../remote-emulator/rows");
+const admin = require("../remote-emulator/admin/side");
 
 const PORT = parseInt(process.env.MOCK_PORT || "4301", 10);
 const ROOT = path.join(__dirname, "..", "remote-emulator");
@@ -26,7 +29,6 @@ const RECORDER_HEAD_FOR_FAULT = {
   // loopback, so nothing would leave the machine even if the helper let it go.
   "sign-in-gateway-insecure": `<script>window.SIGN_IN_GATEWAY = "http://127.0.0.2:${PORT}${GATEWAY_PATH}";</script>`,
 };
-const DAY_NAMES = ["日", "月", "火", "水", "木", "金", "土"];
 
 function dialog(message) {
   return (
@@ -41,18 +43,46 @@ const TIMECARD_DIALOG_FOR_FAULT = {
 };
 
 const CLOCK_IN_BUTTON = "1";
-const USER_DATA = {
-  token: { token_a: "mock-token-a", token_b: "mock-token-b", token_f: "mock-token-f" },
-  user: { user_token: "mock-user-token", name: "山田 太郎" },
-  timerecorder: {
-    record_button: [
-      { id: CLOCK_IN_BUTTON, name: "出勤", mark: "1" },
-      { id: "2", name: "退勤", mark: "2" },
-    ],
-  },
+const BUTTON_IDS = [CLOCK_IN_BUTTON, "2"];
+// What a recorder fault adds to the account's recorder: a punch it asks a password or a photo of.
+const RECORDER_FLAGS_FOR_FAULT = {
+  "recorder-needs-password": { need_password: "1" },
+  "recorder-needs-camera": { use_camera_on_record_flag: "1" },
 };
-// Accepted, but with no name to show: the recorder saves the sign-in and draws nothing.
-const USER_DATA_WITHOUT_NAME = { ...USER_DATA, user: { ...USER_DATA.user, name: "" } };
+// The tokens of the latest OK: each OK gives new ones, and a check or a punch must carry the latest.
+let issued = null;
+
+function newToken() {
+  return crypto.randomBytes(12).toString("hex");
+}
+
+// The account an OK answers with, its tokens new; with no name to show, the recorder saves the sign-in and draws
+// nothing.
+function userData(fault, withName = true) {
+  issued = { tokenA: newToken(), tokenB: newToken(), userToken: issued ? issued.userToken : newToken() };
+  return {
+    token: { token_a: issued.tokenA, token_b: issued.tokenB, token_f: newToken() },
+    user: { user_token: issued.userToken, name: withName ? "山田 太郎" : "" },
+    timerecorder: {
+      time_zone_offset: "32400000",
+      record_button: [
+        { id: CLOCK_IN_BUTTON, name: "出勤", mark: "1" },
+        { id: "2", name: "退勤", mark: "2" },
+      ],
+      ...RECORDER_FLAGS_FOR_FAULT[fault],
+    },
+  };
+}
+
+function carriesLatest(fields, token) {
+  return Boolean(issued) && fields.get("token") === issued[token] && fields.get("user_token") === issued.userToken;
+}
+
+// The punch as the recorder's script sends it: the latest punch token, a button of the account's, and a click's
+// credential code.
+function isPunchAsSent(fields) {
+  return carriesLatest(fields, "tokenB") && BUTTON_IDS.includes(fields.get("id")) && fields.get("credential_code") === "40";
+}
 
 function requestKind(fields) {
   if (fields.get("page_id") === "get_environment") return "environment";
@@ -76,10 +106,13 @@ function recordPunch(buttonId) {
   }
 }
 
-function signIn(userData) {
-  if (!state.read("credentials").valid) return { result: "NG", code: "010" };
+function signIn(fields, fault) {
+  const { password } = state.read("password");
+  if (!state.read("credentials").valid || (password !== null && fields.get("password") !== password)) {
+    return { result: "NG", code: "010" };
+  }
   state.write("authentication", { authenticated: true });
-  return { result: "OK", user_data: userData };
+  return { result: "OK", user_data: userData(fault, fault !== "sign-in-ok-without-name") };
 }
 
 function answerFor(kind, fields) {
@@ -89,12 +122,13 @@ function answerFor(kind, fields) {
       return { answer: { result: "OK", environment: {} } };
     case "sign-in":
       if (fault === "sign-in-998") return { answer: { result: "NG", code: "998" } };
-      if (fault === "sign-in-ok-without-name") return { answer: signIn(USER_DATA_WITHOUT_NAME) };
-      return { answer: signIn(USER_DATA), held: fault === "sign-in-held" };
+      return { answer: signIn(fields, fault), held: fault === "sign-in-held" };
     case "load-check":
       if (fault === "load-check-998") return { answer: { result: "NG", code: "998" } };
-      if (!state.read("authentication").authenticated) return { answer: { result: "NG", code: "001" } };
-      return { answer: { result: "OK", user_data: USER_DATA } };
+      if (!state.read("authentication").authenticated || !carriesLatest(fields, "tokenA")) {
+        return { answer: { result: "NG", code: "001" } };
+      }
+      return { answer: { result: "OK", user_data: userData(fault) } };
     case "timecard-link":
       if (fault === "timecard-link-ng") return { answer: { result: "NG", code: "999" } };
       return {
@@ -103,6 +137,7 @@ function answerFor(kind, fields) {
       };
     case "punch":
       if (fault === "punch-998") return { answer: { result: "NG", code: "998" } };
+      if (!isPunchAsSent(fields)) return { answer: { result: "NG", code: "999" } };
       recordPunch(fields.get("id"));
       return { answer: { result: "OK" }, held: fault === "punch-held" };
     case "resend":
@@ -153,60 +188,6 @@ function serveRecorder(response) {
   response.end(head ? page.replace("</head>", `${head}</head>`) : page);
 }
 
-function pad(number) {
-  return String(number).padStart(2, "0");
-}
-
-function timeCell(time) {
-  return time ? `<span class="specific-normal_record_sign">C</span>${time}<br>` : "";
-}
-
-function dayRow(date, [workDayType, startTime, endTime]) {
-  const label = `${pad(date.getMonth() + 1)}/${pad(date.getDate())}（${DAY_NAMES[date.getDay()]}）`;
-  return [
-    "            <tr>",
-    '              <td class="htBlock-adjastableTableF_actionRow">...</td>',
-    `              <td class="htBlock-scrollTable_day" data-ht-sort-index="WORK_DAY"><p>${label}</p></td>`,
-    '              <td class="schedule specific-timecard_schedule" data-ht-sort-index="SCHEDULE"><p>--</p></td>',
-    `              <td class="work_day_type" data-ht-sort-index="WORK_DAY_TYPE"><p>${workDayType}</p></td>`,
-    `              <td class="start_end_timerecord" data-ht-sort-index="START_TIMERECORD"><p>${timeCell(startTime)}</p></td>`,
-    `              <td class="start_end_timerecord" data-ht-sort-index="END_TIMERECORD"><p>${timeCell(endTime)}</p></td>`,
-    "            </tr>",
-  ].join("\n");
-}
-
-// Today as the state says: a working day shows a blank type until its first punch, then 平日.
-function todayEntries(timecard) {
-  if (!timecard.workingDay) return ["法定外休日", timecard.startTime, timecard.endTime];
-  return [timecard.startTime ? "平日" : "", timecard.startTime, timecard.endTime];
-}
-
-// The month's other days as the real timecard shows them: weekends off, past weekdays worked, future days blank.
-function otherDayEntries(date, today) {
-  if (date.getDay() === 0) return ["法定休日", null, null];
-  if (date.getDay() === 6) return ["法定外休日", null, null];
-  if (date < today) return ["平日", "09:00", "18:00"];
-  return ["", null, null];
-}
-
-// Only this month's days, as the real page shows one period: on the 1st, yesterday isn't on it.
-function dayEntries(date, today, timecard) {
-  if (date.getDate() === today.getDate()) return todayEntries(timecard);
-  const { yesterday } = timecard;
-  if (yesterday && date.getDate() === today.getDate() - 1) return ["平日", yesterday.startTime, yesterday.endTime];
-  return otherDayEntries(date, today);
-}
-
-function monthRows(today, timecard) {
-  const lastDay = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
-  const rows = [];
-  for (let day = 1; day <= lastDay; day++) {
-    const date = new Date(today.getFullYear(), today.getMonth(), day);
-    rows.push(dayRow(date, dayEntries(date, today, timecard)));
-  }
-  return rows.join("\n");
-}
-
 function serveTimecard(response) {
   if (state.read("fault").fault === "timecard-session-expired") {
     serveFile(response, path.join(ROOT, "timecard", "session-expired.html"));
@@ -215,7 +196,7 @@ function serveTimecard(response) {
   const template = fs.readFileSync(path.join(ROOT, "timecard", "index.html"), "utf8");
   const shownDialog = TIMECARD_DIALOG_FOR_FAULT[state.read("fault").fault] || "";
   response.writeHead(200, { "Content-Type": CONTENT_TYPES[".html"], ...NO_CACHE });
-  response.end(template.replace("{{dialog}}", shownDialog).replace("{{rows}}", monthRows(new Date(), state.read("timecard"))));
+  response.end(template.replace("{{dialog}}", shownDialog).replace("{{rows}}", rows.monthRows(new Date(), state.read("timecard"))));
 }
 
 const server = http.createServer((request, response) => {
@@ -227,13 +208,17 @@ const server = http.createServer((request, response) => {
     return serveFile(response, path.join(ROOT, "recorder", "recorder.js"));
   }
   if (request.method === "GET" && pathname === "/timecard/") return serveTimecard(response);
+  if (pathname === "/admin" || pathname.startsWith("/admin/")) return admin.handle(request, response, server.address().port);
   response.writeHead(404);
   response.end();
 });
 
+// MOCK_PORT=0 listens on a free port: the first line names it.
 server.listen(PORT, "127.0.0.1", () => {
-  console.log(`[remote-emulator] Mock King of Time recorder at http://127.0.0.1:${PORT}/recorder/`);
+  const { port } = server.address();
+  console.log(`[remote-emulator] listening on ${port}`);
+  console.log(`[remote-emulator] Mock King of Time recorder at http://127.0.0.1:${port}/recorder/, admin at /admin`);
   console.log(
-    "[remote-emulator] State: node scripts/write-remote-emulator-state.js authenticated | valid-credentials | timecard | fault"
+    "[remote-emulator] State: node scripts/write-remote-emulator-state.js authenticated | valid-credentials | password | timecard | yesterday | period | fault"
   );
 });
