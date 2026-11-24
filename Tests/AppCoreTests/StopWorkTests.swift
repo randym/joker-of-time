@@ -42,7 +42,7 @@ final class StopWorkTests: XCTestCase {
     }
 
     func testAFailedOrCancelledStopWorkSyncFreesTheNextDue() {
-        for outcome in [HelperOutcome.failed(.timeout, nil), .cancelled] {
+        for outcome in [HelperOutcome.failed(.timeout, nil), .cancelled, .credentialsRefused] {
             var prompting = StopWorkPrompting()
             _ = prompting.promptDue()
             XCTAssertNil(end(&prompting, .stopWork, outcome), "\(outcome)")

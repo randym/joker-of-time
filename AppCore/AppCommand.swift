@@ -65,7 +65,7 @@ extension AppCommand {
             retryDelay: retryDelay,
             // An answer about to be retried tells nobody: a wake with the site down would otherwise put up
             // CannotReachSite at every attempt. 1.1.0 showed one prompt, after the last.
-            notice: retryDelay == nil ? Notice(after: answered) : nil,
+            notice: retryDelay == nil ? notice(after: answered) : nil,
             state: state,
             considersStartWork: considersStartWork(after: answered)
         )
@@ -89,6 +89,22 @@ extension AppCommand {
     private func considersStartWork(after outcome: HelperOutcome) -> Bool {
         guard case .sync(let source) = self, source.isBackground, case .success = outcome else { return false }
         return true
+    }
+
+    /// The user's own Sync, Clock In or Clock Out; the app asks for every other sync, on a timer, a wake, the network's
+    /// return, Settings closing or the planned end.
+    private var isUsersOwn: Bool {
+        switch self {
+        case .sync(.manual), .clockIn, .clockOut: return true
+        case .sync: return false
+        }
+    }
+
+    /// The outcome's notice, but a refusal held from before only for the user's own ask: the command that met the
+    /// refusal told it, and each sync the app asks for would tell it again until the credentials are fixed.
+    private func notice(after outcome: HelperOutcome) -> Notice? {
+        if outcome == .credentialsRefused, !isUsersOwn { return nil }
+        return Notice(after: outcome)
     }
 
     /// 1.1.0's prompts for a failed check, none after a wake or the network's return: nobody asked for those syncs, and
