@@ -24,6 +24,37 @@ final class PipelineRulesTests: XCTestCase {
         XCTAssertEqual(HTTPSiteDriver.code(for: PipelineEnd.punchNotShown, punchSent: true), .punchUnconfirmed)
     }
 
+    /// A punch whose send failed may have landed, punch_unconfirmed, unless its request provably never left,
+    /// site_unreachable with nothing punched (requirement 9). Read the one way, a punch that landed is sent again; the
+    /// other, one that never left is shown as perhaps landed.
+    func testAPunchMayHaveLeftUnlessItsRequestNeverLeft() {
+        func code(afterThePunchsSendFailedWith failure: SiteFailure) -> HelperErrorCode {
+            HTTPSiteDriver.code(for: failure, punchSent: HTTPSiteDriver.punchMayHaveLeft(after: failure))
+        }
+        XCTAssertEqual(code(afterThePunchsSendFailedWith: .unreachable(neverLeft: true)), .siteUnreachable)
+        for failure in [SiteFailure.unreachable(neverLeft: false), .timedOut, .serverError, .unexpectedAnswer] {
+            XCTAssertEqual(code(afterThePunchsSendFailedWith: failure), .punchUnconfirmed, "\(failure)")
+        }
+    }
+
+    /// A transport error never left only when it proves the request wasn't sent, as requirement 9 names them: no host,
+    /// no connection, offline, a TLS failure. One raised after the bytes may have left (a connection lost, a bad answer,
+    /// a cancel, a timeout) is not among them: sorted as never left, a punch that landed reads as nothing punched.
+    func testATransportErrorNeverLeftOnlyWhenItProvesTheRequestWasNotSent() {
+        let neverLeft: [URLError.Code] = [
+            .cannotFindHost, .dnsLookupFailed, .cannotConnectToHost, .notConnectedToInternet, .secureConnectionFailed,
+            .serverCertificateHasBadDate, .serverCertificateUntrusted, .serverCertificateHasUnknownRoot,
+            .serverCertificateNotYetValid, .clientCertificateRejected, .clientCertificateRequired,
+        ]
+        for code in neverLeft {
+            XCTAssertEqual(SiteConnection.failure(for: URLError(code)), .unreachable(neverLeft: true), "\(code.rawValue)")
+        }
+        for code in [URLError.Code.networkConnectionLost, .badServerResponse, .cancelled] {
+            XCTAssertEqual(SiteConnection.failure(for: URLError(code)), .unreachable(neverLeft: false), "\(code.rawValue)")
+        }
+        XCTAssertEqual(SiteConnection.failure(for: URLError(.timedOut)), .timedOut)
+    }
+
     /// A clock-in is refused once today has one; a clock-out once today has one, or when no shift is open, today's or
     /// one since yesterday past midnight. Missed, a punch is sent twice, or a clock-out with nothing to close.
     func testTheRefusals() {

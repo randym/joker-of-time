@@ -87,7 +87,7 @@ final class SiteConnection {
 
     /// A transport error as a failure: a timeout, or no answer, which never left only when the request provably wasn't
     /// sent (no host, no connection, offline, a TLS failure). In doubt, it may have left.
-    private static func failure(for error: Error) -> SiteFailure {
+    static func failure(for error: Error) -> SiteFailure {
         guard let error = error as? URLError else { return .unreachable(neverLeft: false) }
         switch error.code {
         case .timedOut:

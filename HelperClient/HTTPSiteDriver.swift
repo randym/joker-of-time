@@ -53,6 +53,12 @@ final class HTTPSiteDriver: SiteDriver {
         }
     }
 
+    /// The commit point (requirement 9): once its send began, a punch may have landed whatever failed, unless its
+    /// request provably never left.
+    static func punchMayHaveLeft(after error: Error) -> Bool {
+        error as? SiteFailure != .unreachable(neverLeft: true)
+    }
+
     /// Why a punch is refused before anything is sent, or nil when it may go. A clock-out closes today's shift or,
     /// when today has no clock-in, one open since yesterday, past midnight.
     static func refusal(of punch: RecorderGateway.Punch, after read: TimecardRead) -> HelperErrorCode? {
@@ -121,13 +127,10 @@ final class HTTPSiteDriver: SiteDriver {
         if let refusal = Self.refusal(of: punch, after: before) { throw PipelineEnd.refused(refusal) }
         run.step = "the punch"
         let fields = try gateway.prepare(punch, browserID: run.credentials.browserID, at: Date())
-        // The commit point: from the send on, a failure can't promise the punch didn't land, unless it never left.
         do {
             try await gateway.send(punch: fields)
-        } catch SiteFailure.unreachable(neverLeft: true) {
-            throw SiteFailure.unreachable(neverLeft: true)
         } catch {
-            run.markPunchSent()
+            if Self.punchMayHaveLeft(after: error) { run.markPunchSent() }
             throw error
         }
         run.markPunchSent()
