@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import AppCore
 
 // Separate window for Settings so we can show a richer UI than the tiny popover.
 @MainActor
@@ -68,7 +69,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, ObservableObje
         }
     }
 
-    private func settingsApplied(_ change: CredentialStore.SettingsChange) {
+    private func settingsApplied(_ change: SettingsChange) {
         if change.changed {
             AppLogger.info("Settings: credentials changed on close; the next command signs in afresh")
             AutomationController.shared.stop()

@@ -37,7 +37,7 @@ final class CredentialsManager: ObservableObject {
 
     /// Closing Settings: saves or clears what its fields hold off main (CredentialStore), records it, then hands it on.
     func applySettings(
-        login: String, typedPassword: String, then completion: @escaping (CredentialStore.SettingsChange) -> Void
+        login: String, typedPassword: String, then completion: @escaping (SettingsChange) -> Void
     ) {
         CredentialStore.shared.applySettings(login: login, typedPassword: typedPassword) { change in
             self.record(change.read)
