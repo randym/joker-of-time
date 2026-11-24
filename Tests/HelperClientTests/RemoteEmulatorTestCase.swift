@@ -4,8 +4,10 @@ import XCTest
 /// Runs remote-emulator, the mock King of Time, for a test class: one mock on a free port of 127.0.0.1, its state
 /// emptied before each test and set through its writer script (the one owner of the state's format), and what it
 /// logged kept, for what it was sent. Node is asdf's install of the version the repo's .tool-versions names when the
-/// Mac has it, else the first node in the test process's PATH, then /opt/homebrew/bin/node, then /usr/local/bin/node:
-/// the mock uses nothing version-specific. With none, a test fails, naming every place it looked.
+/// Mac has it, else asdf's other nodejs installs, the highest version first, else the first node in the test process's
+/// PATH, then /opt/homebrew/bin/node, then /usr/local/bin/node: the mock uses nothing version-specific. asdf's shims
+/// are never taken: a shim runs only the pinned version, so it refuses when that install is missing. With none, a test
+/// fails, naming every place it looked.
 class RemoteEmulatorTestCase: XCTestCase {
     static let repository = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -87,14 +89,24 @@ class RemoteEmulatorTestCase: XCTestCase {
     }
 
     private static func nodePlaces() throws -> [String] {
-        let versions = try String(contentsOf: repository.appendingPathComponent(".tool-versions"), encoding: .utf8)
-        let line = versions.split(separator: "\n").first { $0.hasPrefix("nodejs ") }
-        let version = try XCTUnwrap(line?.split(separator: " ").last, ".tool-versions names no nodejs")
         let environment = ProcessInfo.processInfo.environment
-        let asdf = environment["ASDF_DATA_DIR"]
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".asdf").path
+        let asdf = environment["ASDF_DATA_DIR"].map { URL(fileURLWithPath: $0) }
+            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".asdf")
+        let shims = asdf.appendingPathComponent("shims").path
         let path = (environment["PATH"] ?? "").split(separator: ":").map { "\($0)/node" }
-        return ["\(asdf)/installs/nodejs/\(version)/bin/node"] + path + ["/opt/homebrew/bin/node", "/usr/local/bin/node"]
+        return try (asdfNodes(in: asdf) + path + ["/opt/homebrew/bin/node", "/usr/local/bin/node"])
+            .filter { URL(fileURLWithPath: $0).deletingLastPathComponent().path != shims }
+    }
+
+    private static func asdfNodes(in asdf: URL) throws -> [String] {
+        let toolVersions = try String(contentsOf: repository.appendingPathComponent(".tool-versions"), encoding: .utf8)
+        let line = toolVersions.split(separator: "\n").first { $0.hasPrefix("nodejs ") }
+        let pinned = String(try XCTUnwrap(line?.split(separator: " ").last, ".tool-versions names no nodejs"))
+        let installs = asdf.appendingPathComponent("installs/nodejs")
+        let installed = try FileManager.default.fileExists(atPath: installs.path)
+            ? FileManager.default.contentsOfDirectory(atPath: installs.path) : []
+        let others = installed.filter { $0 != pinned }.sorted { $0.compare($1, options: .numeric) == .orderedDescending }
+        return ([pinned] + others).map { installs.appendingPathComponent("\($0)/bin/node").path }
     }
 
     private static func startMock() throws {
