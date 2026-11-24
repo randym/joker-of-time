@@ -5,6 +5,7 @@ import HelperClient
 
 /// The day's session as the latest read placed it, the stop-work prompting on it, and Start Work. Each command's end is
 /// carried out here as its response says; the menu, the tooltip and About read the state.
+@MainActor
 final class SessionManager: NSObject, ObservableObject {
     static let shared = SessionManager()
 
@@ -215,10 +216,7 @@ final class SessionManager: NSObject, ObservableObject {
     }
 
     @objc private func openSettingsAtCredentials() {
-        SettingsWindowController.shared.show()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-            NotificationCenter.default.post(name: .settingsFocusCredentialsField, object: nil)
-        }
+        SettingsWindowController.shared.show(focusingCredentials: true)
     }
 
     @objc private func openSettings() {

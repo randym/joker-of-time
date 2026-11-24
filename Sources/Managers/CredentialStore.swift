@@ -6,7 +6,7 @@ import HelperClient
 /// The stored credentials and this Mac's browser id: the keychain in a built app, UserDefaults (dev keys only) in a
 /// local one. Every call runs on the store's own serial queue: a read between a save's delete and its add would find
 /// nothing, and two first reads of an item 1.1.0 stored would each give it a browser id.
-final class CredentialStore {
+final class CredentialStore: Sendable {
     static let shared = CredentialStore()
 
     /// What a read found.
@@ -71,31 +71,36 @@ final class CredentialStore {
     }
 
     /// Saves or clears what Settings holds as it closes, by 1.1.0's rule, the read and the write in one turn of the
-    /// queue.
-    func applySettings(login: String, typedPassword: String) -> SettingsChange {
-        queue.sync {
-            let login = login.trimmingCharacters(in: .whitespaces)
-            let before = readOnQueue()
-            switch Self.change(from: before.credentials, login: login, typedPassword: typedPassword) {
-            case nil:
-                let stored = before.credentials
-                return SettingsChange(
-                    read: before.keychainRead, changed: false, canSync: stored.map(Self.canSignIn) ?? false
-                )
-            case .clear:
-                deleteOnQueue()
-                AppLogger.info("Credentials: cleared")
-                return SettingsChange(read: .noneStored, changed: true, canSync: false)
-            case .save(let login, let password):
-                // The browser id is this Mac's, kept across saves: the recorder knows the Mac by it.
-                let browserID = before.credentials?.browserID ?? UUID().uuidString
-                let saved = HelperCredentials(login: login, password: password, browserID: browserID)
-                guard saveOnQueue(saved) else {
-                    let message = L10n.string("credentials.error.save_failed")
-                    return SettingsChange(read: .failed(message: message), changed: false, canSync: false)
-                }
-                return SettingsChange(read: .stored(login: login), changed: true, canSync: Self.canSignIn(saved))
+    /// queue, and hands what it did to main.
+    func applySettings(login: String, typedPassword: String, then completion: @escaping (SettingsChange) -> Void) {
+        queue.async {
+            let change = self.applySettingsOnQueue(login: login, typedPassword: typedPassword)
+            DispatchQueue.main.async { completion(change) }
+        }
+    }
+
+    private func applySettingsOnQueue(login: String, typedPassword: String) -> SettingsChange {
+        let login = login.trimmingCharacters(in: .whitespaces)
+        let before = readOnQueue()
+        switch Self.change(from: before.credentials, login: login, typedPassword: typedPassword) {
+        case nil:
+            let stored = before.credentials
+            return SettingsChange(
+                read: before.keychainRead, changed: false, canSync: stored.map(Self.canSignIn) ?? false
+            )
+        case .clear:
+            deleteOnQueue()
+            AppLogger.info("Credentials: cleared")
+            return SettingsChange(read: .noneStored, changed: true, canSync: false)
+        case .save(let login, let password):
+            // The browser id is this Mac's, kept across saves: the recorder knows the Mac by it.
+            let browserID = before.credentials?.browserID ?? UUID().uuidString
+            let saved = HelperCredentials(login: login, password: password, browserID: browserID)
+            guard saveOnQueue(saved) else {
+                let message = L10n.string("credentials.error.save_failed")
+                return SettingsChange(read: .failed(message: message), changed: false, canSync: false)
             }
+            return SettingsChange(read: .stored(login: login), changed: true, canSync: Self.canSignIn(saved))
         }
     }
 

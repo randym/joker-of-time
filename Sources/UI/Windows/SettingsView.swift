@@ -4,6 +4,7 @@ import AppKit
 struct SettingsView: View {
     @ObservedObject private var settings = AppSettings.shared
     @ObservedObject private var credentials = CredentialsManager.shared
+    @ObservedObject private var settingsWindow = SettingsWindowController.shared
     @State private var credentialsUsername: String = ""
     @State private var credentialsPassword: String = ""
     @FocusState private var credentialsUsernameFocused: Bool
@@ -43,6 +44,13 @@ struct SettingsView: View {
     }
 
     private let headerIconSize: CGFloat = 48
+
+    private func applyPendingFocus(_ proxy: ScrollViewProxy) {
+        guard settingsWindow.credentialsFocusPending else { return }
+        settingsWindow.credentialsFocusPending = false
+        credentialsUsernameFocused = true
+        withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo("credentialsSection") }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -181,10 +189,8 @@ struct SettingsView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 16)
-                    .onReceive(NotificationCenter.default.publisher(for: .settingsFocusCredentialsField)) { _ in
-                        credentialsUsernameFocused = true
-                        withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo("credentialsSection") }
-                    }
+                    .onAppear { applyPendingFocus(proxy) }
+                    .onChange(of: settingsWindow.credentialsFocusPending) { _ in applyPendingFocus(proxy) }
                 }
             }
 

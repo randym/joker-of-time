@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 
 // About window (SwiftUI AboutView), shown from the menu bar menu.
+@MainActor
 final class AboutWindowController {
     static let shared = AboutWindowController()
     private var panel: NSPanel?

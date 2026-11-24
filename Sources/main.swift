@@ -14,8 +14,6 @@ struct JokerOfTimeApp: App {
 
 extension Notification.Name {
     static let sessionStateDidChange = Notification.Name("SessionStateDidChange")
-    /// Post when Settings should open and focus the credentials username field (e.g. after dismissing Login failed prompt).
-    static let settingsFocusCredentialsField = Notification.Name("SettingsFocusCredentialsField")
     
     // Prompt action events
     static let promptStartWorkClockIn = Notification.Name("PromptStartWorkClockIn")
@@ -34,6 +32,7 @@ extension Notification.Name {
     static let promptPunchUnconfirmedDismiss = Notification.Name("PromptPunchUnconfirmedDismiss")
 }
 
+@MainActor
 class AppDelegate: NSObject, NSApplicationDelegate {
     
     @objc func applySystemAppearance() {
@@ -98,38 +97,39 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         )
 
         // Screenshot mode: listen for menu, About window, and dialog trigger notifications
-        DistributedNotificationCenter.default().addObserver(
-            forName: Notification.Name("JokerOfTimeShowScreenshotMenu"),
-            object: nil,
-            queue: .main
-        ) { _ in
-            guard UserDefaults.standard.bool(forKey: "JokerOfTimeScreenshotMode") else { return }
-            StatusItemManager.shared.showMenuForScreenshot()
+        let distributed = DistributedNotificationCenter.default()
+        distributed.addObserver(
+            self, selector: #selector(showScreenshotMenu), name: Notification.Name("JokerOfTimeShowScreenshotMenu"),
+            object: nil
+        )
+        distributed.addObserver(
+            self, selector: #selector(showScreenshotAbout), name: Notification.Name("JokerOfTimeShowScreenshotAbout"),
+            object: nil
+        )
+        distributed.addObserver(
+            self, selector: #selector(showScreenshotDialog(_:)),
+            name: Notification.Name("JokerOfTimeShowScreenshotDialog"), object: nil
+        )
+    }
+
+    @objc private func showScreenshotMenu() {
+        guard UserDefaults.standard.bool(forKey: "JokerOfTimeScreenshotMode") else { return }
+        StatusItemManager.shared.showMenuForScreenshot()
+    }
+
+    @objc private func showScreenshotAbout() {
+        guard UserDefaults.standard.bool(forKey: "JokerOfTimeScreenshotMode") else { return }
+        StatusItemManager.shared.showAboutForScreenshot()
+    }
+
+    @objc private func showScreenshotDialog(_ notification: Notification) {
+        guard UserDefaults.standard.bool(forKey: "JokerOfTimeScreenshotMode") else { return }
+        guard let dialogKindString = notification.userInfo?["dialogKind"] as? String,
+              let dialogKind = SessionManager.ScreenshotDialogKind(rawValue: dialogKindString) else {
+            return
         }
-        
-        DistributedNotificationCenter.default().addObserver(
-            forName: Notification.Name("JokerOfTimeShowScreenshotAbout"),
-            object: nil,
-            queue: .main
-        ) { _ in
-            guard UserDefaults.standard.bool(forKey: "JokerOfTimeScreenshotMode") else { return }
-            StatusItemManager.shared.showAboutForScreenshot()
-        }
-        
-        // Screenshot mode: listen for dialog trigger notifications
-        DistributedNotificationCenter.default().addObserver(
-            forName: Notification.Name("JokerOfTimeShowScreenshotDialog"),
-            object: nil,
-            queue: .main
-        ) { notification in
-            guard UserDefaults.standard.bool(forKey: "JokerOfTimeScreenshotMode") else { return }
-            guard let dialogKindString = notification.userInfo?["dialogKind"] as? String,
-                  let dialogKind = SessionManager.ScreenshotDialogKind(rawValue: dialogKindString) else {
-                return
-            }
-            NSApp.activate(ignoringOtherApps: true)
-            SessionManager.shared.showScreenshotDialog(dialogKind)
-        }
+        NSApp.activate(ignoringOtherApps: true)
+        SessionManager.shared.showScreenshotDialog(dialogKind)
     }
 
     /// The Mac woke: a sync, its checks deciding whether it can run.

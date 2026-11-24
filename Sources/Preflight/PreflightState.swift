@@ -3,6 +3,7 @@ import AppCore
 
 /// The network and the site as the app last learned them, on main, and the readiness the menu shows from them and the
 /// stored credentials' facts.
+@MainActor
 final class PreflightState: ObservableObject {
     static let shared = PreflightState()
 

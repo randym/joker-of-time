@@ -4,6 +4,7 @@ import AppCore
 import HelperClient
 
 /// Owns the menu bar status item and its normal dropdown menu. Updates the status item's image from SessionManager.
+@MainActor
 final class StatusItemManager: NSObject {
     static let shared = StatusItemManager()
 
@@ -46,11 +47,14 @@ final class StatusItemManager: NSObject {
 
     private func startIconUpdateTimer() {
         iconUpdateTimer?.invalidate()
-        iconUpdateTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
-            self?.updateIcon(force: false)
-        }
-        iconUpdateTimer?.tolerance = 0.05
-        RunLoop.main.add(iconUpdateTimer!, forMode: .common)
+        let timer = Timer(timeInterval: 0.25, target: self, selector: #selector(iconTimerFired), userInfo: nil, repeats: true)
+        timer.tolerance = 0.05
+        RunLoop.main.add(timer, forMode: .common)
+        iconUpdateTimer = timer
+    }
+
+    @objc private func iconTimerFired() {
+        updateIcon(force: false)
     }
 
     /// Resolved status for the menu bar: not ready (with reason) beats spinner beats working/idle. Call on main.
@@ -157,11 +161,10 @@ final class StatusItemManager: NSObject {
     private func startSpinnerTimer() {
         guard spinnerTimer == nil else { return }
         spinnerAngle = 0
-        spinnerTimer = Timer.scheduledTimer(withTimeInterval: 0.04, repeats: true) { [weak self] _ in
-            self?.tickSpinner()
-        }
-        spinnerTimer?.tolerance = 0.01
-        RunLoop.main.add(spinnerTimer!, forMode: .common)
+        let timer = Timer(timeInterval: 0.04, target: self, selector: #selector(tickSpinner), userInfo: nil, repeats: true)
+        timer.tolerance = 0.01
+        RunLoop.main.add(timer, forMode: .common)
+        spinnerTimer = timer
         tickSpinner()
     }
 
@@ -172,7 +175,7 @@ final class StatusItemManager: NSObject {
 
     private static let progressIndicatorSymbolName = "progress.indicator"
 
-    private func tickSpinner() {
+    @objc private func tickSpinner() {
         guard statusItem?.button != nil, SessionManager.shared.isCommandRunning else {
             stopSpinnerTimer()
             return

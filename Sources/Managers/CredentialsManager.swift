@@ -3,6 +3,7 @@ import AppCore
 
 /// What the app last learned of the stored credentials, recorded on main from each read, save and clear, for the menu,
 /// Settings and About. The credentials themselves are CredentialStore's.
+@MainActor
 final class CredentialsManager: ObservableObject {
     static let shared = CredentialsManager()
 
@@ -34,10 +35,13 @@ final class CredentialsManager: ObservableObject {
         }
     }
 
-    /// Closing Settings: saves or clears what its fields hold (CredentialStore), and records it.
-    func applySettings(login: String, typedPassword: String) -> CredentialStore.SettingsChange {
-        let change = CredentialStore.shared.applySettings(login: login, typedPassword: typedPassword)
-        record(change.read)
-        return change
+    /// Closing Settings: saves or clears what its fields hold off main (CredentialStore), records it, then hands it on.
+    func applySettings(
+        login: String, typedPassword: String, then completion: @escaping (CredentialStore.SettingsChange) -> Void
+    ) {
+        CredentialStore.shared.applySettings(login: login, typedPassword: typedPassword) { change in
+            self.record(change.read)
+            completion(change)
+        }
     }
 }

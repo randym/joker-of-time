@@ -1,6 +1,7 @@
 import AppCore
 
 /// The one place a command's notice becomes its prompt.
+@MainActor
 enum NoticePrompt {
     static func present(_ notice: Notice) {
         switch notice {

@@ -41,10 +41,11 @@ protocol PromptContent {
     static var message: String { get }
     static var windowTitle: String { get }
     static var buttons: [any PromptButton.Type] { get }
-    static func present()
+    @MainActor static func present()
 }
 
 extension PromptContent {
+    @MainActor
     static func present() {
         PromptPresenter.present(content: Self.self)
     }
@@ -103,6 +104,7 @@ struct PromptView<Content: PromptContent>: View {
 
 // MARK: - Presenter
 
+@MainActor
 enum PromptPresenter {
     private static weak var currentPanel: NSPanel?
     

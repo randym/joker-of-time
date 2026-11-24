@@ -2,9 +2,13 @@ import AppKit
 import SwiftUI
 
 // Separate window for Settings so we can show a richer UI than the tiny popover.
-final class SettingsWindowController: NSObject, NSWindowDelegate {
+@MainActor
+final class SettingsWindowController: NSObject, NSWindowDelegate, ObservableObject {
     static let shared = SettingsWindowController()
     private var window: NSWindow?
+    /// Set when Settings is shown for the credentials; the view focuses the login field as it appears, or at once when
+    /// already open, and clears it.
+    @Published var credentialsFocusPending = false
 
     /// Current credentials field content. Updated by SettingsView so we can save on close only when changed.
     private(set) var currentCredentialsUsername: String = ""
@@ -19,7 +23,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         currentCredentialsPassword = password
     }
 
-    func show() {
+    func show(focusingCredentials: Bool = false) {
+        if focusingCredentials {
+            credentialsFocusPending = true
+        }
         if let w = window {
             NSApp.setActivationPolicy(.regular)
             w.makeKeyAndOrderFront(nil)
@@ -50,13 +57,18 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         return true
     }
 
-    /// Closing Settings saves or clears the credentials its fields hold. A change replaces whatever the queue signed in
-    /// with, and the session read with it: the queue is stopped once, here, and the session reset. Then, changed or not,
-    /// a sync when a login and a password are stored, as 1.1.0.
+    /// Closing Settings saves or clears the credentials its fields hold, off main. A change replaces whatever the queue
+    /// signed in with, and the session read with it: the queue is stopped once, here, and the session reset. Then,
+    /// changed or not, a sync when a login and a password are stored, as 1.1.0: asked after the save, it reads it.
     func windowWillClose(_ notification: Notification) {
-        let change = CredentialsManager.shared.applySettings(
+        CredentialsManager.shared.applySettings(
             login: currentCredentialsUsername, typedPassword: currentCredentialsPassword
-        )
+        ) { change in
+            self.settingsApplied(change)
+        }
+    }
+
+    private func settingsApplied(_ change: CredentialStore.SettingsChange) {
         if change.changed {
             AppLogger.info("Settings: credentials changed on close; the next command signs in afresh")
             AutomationController.shared.stop()

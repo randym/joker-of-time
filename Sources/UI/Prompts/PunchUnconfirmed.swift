@@ -25,6 +25,7 @@ struct PunchUnconfirmed: PromptContent {
     static let buttons: [any PromptButton.Type] = [DismissButton.self]
 
     /// Shown with the timecard the sync after the punch read, when it read one.
+    @MainActor
     static func present(showing timecard: Timecard?) {
         PromptPresenter.present(content: Self.self, detail: timecard.map(timecardLine))
     }

@@ -4,6 +4,7 @@ import HelperClient
 
 /// Carries every command the app sends the site, from the ask to what its turn's end calls for: the checks, the queue,
 /// and the one retry waiting.
+@MainActor
 final class AutomationController: NSObject {
     static let shared = AutomationController()
 
@@ -18,7 +19,7 @@ final class AutomationController: NSObject {
     private override init() {
         queue = HelperQueue(
             site: .bundled,
-            credentials: { CredentialStore.shared.read().credentials },
+            credentials: { @Sendable in CredentialStore.shared.read().credentials },
             log: AutomationController.log,
             onEvent: { SessionManager.shared.queueReported($0) }
         )
