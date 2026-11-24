@@ -1,8 +1,7 @@
 import Foundation
 
 /// A page the admin side served, told apart by the site's own names, with what the driver reads or sends from it. The
-/// timecard's names are those stage 1's browser read it by (src/selectors.ts); the others are the saved pages'
-/// (mock-site/reference/).
+/// names are the site's, as its saved pages show them (mock-site/reference/).
 struct AdminPage {
     enum Kind {
         /// The session-expired dialog. It wins over a table drawn beneath it.

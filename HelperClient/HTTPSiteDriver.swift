@@ -1,8 +1,8 @@
 import Foundation
 
-/// The driver over HTTP: each request carried out step by step as src/commands.ts carried it out (the recorder's
-/// gateway takes the sign-in and the punch, the admin side shows the timecard), with the one mapping from what ended a
-/// command to the code the queue hears.
+/// The driver over HTTP: each request carried out step by step (the recorder's gateway takes the sign-in and the
+/// punch, the admin side shows the timecard), with the one mapping from what ended a command to the code the queue
+/// hears.
 final class HTTPSiteDriver: SiteDriver {
     private let site: SiteAddresses
     private let bound: TimeInterval

@@ -38,7 +38,7 @@ struct CommandDays {
     }
 }
 
-/// The timecard's rows read as src/timecard.ts read them.
+/// The timecard's rows, as the page's cells give them, read for today and yesterday.
 enum TimecardRows {
     /// Today's row as the timecard, read at the time given, and yesterday's punches. No row for today is a failure:
     /// the page shows another period, or another page altogether.

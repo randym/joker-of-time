@@ -1,7 +1,7 @@
 import Foundation
 @testable import HelperClient
 
-/// Timecards as the helper writes them (src/timecard.ts), on a fixed calendar so a time lands where a test says.
+/// Timecards as the driver reads them from the site, on a fixed calendar so a time lands where a test says.
 enum Timecards {
     static let tokyo: Calendar = {
         var calendar = Calendar(identifier: .gregorian)

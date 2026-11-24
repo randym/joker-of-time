@@ -1,7 +1,7 @@
 import Foundation
 
-// What the queue and the site's driver say to each other: the commands, the credentials, a request's answer and its
-// error codes, which keep the meanings src/contract.ts gave them.
+// The contract between the queue and the site's driver: the commands, the credentials, a request's answer and its
+// error codes.
 
 /// A command the app asks for. The queue sends `authenticate` itself, to sign in.
 public enum HelperCommand: String, Equatable {
@@ -66,7 +66,7 @@ extension Timecard {
     }
 }
 
-/// The thirteen error codes (src/contract.ts, ErrorCode).
+/// The thirteen error codes a failed request ends with.
 public enum HelperErrorCode: String, CaseIterable, Equatable, Sendable {
     case authenticationRequired = "authentication_required"
     case invalidCredentials = "invalid_credentials"
