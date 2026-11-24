@@ -1,46 +1,20 @@
 #!/usr/bin/env node
 /**
- * Serves remote-emulator, the local stand-in for King of Time: the recorder (My Recorder) at /recorder/, its gateway,
- * the timecard its menu leads to, and the admin side at /admin (remote-emulator/admin/side.js), answering as the real recorder's script expects
- * (mock-site/reference/js/main.min.js). State comes from remote-emulator/state.js; each gateway request is logged as
- * "[remote-emulator] gateway <kind>", which scripts/check-helper.js reads. Dev and checks only.
+ * Serves remote-emulator, the local stand-in for King of Time: the recorder's gateway, answering as the real recorder's
+ * script expects (mock-site/reference/js/main.min.js), and the admin side at /admin (remote-emulator/admin/side.js).
+ * State comes from remote-emulator/state.js. Each request is logged, and each gateway request as
+ * "[remote-emulator] gateway <kind>", which the driver tests read. Dev and tests only.
  */
 "use strict";
 
 const crypto = require("crypto");
 const http = require("http");
-const fs = require("fs");
-const path = require("path");
 const state = require("../remote-emulator/state");
-const rows = require("../remote-emulator/rows");
 const admin = require("../remote-emulator/admin/side");
 
 const PORT = parseInt(process.env.MOCK_PORT || "4301", 10);
-const ROOT = path.join(__dirname, "..", "remote-emulator");
 const GATEWAY_PATH = "/gateway/bprgateway";
 const NO_CACHE = { "Cache-Control": "no-store" };
-const CONTENT_TYPES = { ".html": "text/html; charset=utf-8", ".js": "application/javascript; charset=utf-8" };
-const RECORDER_FAULT_STATUS = { "recorder-403": 403, "recorder-404": 404, "recorder-503": 503 };
-// What a fault adds to the recorder page's head.
-const RECORDER_HEAD_FOR_FAULT = {
-  // The punch buttons stay visible but take no clicks, as under something drawn over them.
-  "punch-buttons-covered": "<style>ul#buttons li { pointer-events: none; }</style>",
-  // The sign-in posted to a gateway neither https nor loopback by the helper's rule; 127.0.0.2 is the system's own
-  // loopback, so nothing would leave the machine even if the helper let it go.
-  "sign-in-gateway-insecure": `<script>window.SIGN_IN_GATEWAY = "http://127.0.0.2:${PORT}${GATEWAY_PATH}";</script>`,
-};
-
-function dialog(message) {
-  return (
-    '<div class="htBlock-dialog_wrapper"><div class="htBlock-dialog"><div class="htBlock-dialog_message htBlock-info">' +
-    `<div>${message}</div></div></div></div>`
-  );
-}
-
-const TIMECARD_DIALOG_FOR_FAULT = {
-  "timecard-other-dialog": dialog("Your request has been sent."),
-  "timecard-session-expired-over-table": dialog("Your session has expired. Please sign in again."),
-};
 
 const CLOCK_IN_BUTTON = "1";
 const BUTTON_IDS = [CLOCK_IN_BUTTON, "2"];
@@ -56,13 +30,12 @@ function newToken() {
   return crypto.randomBytes(12).toString("hex");
 }
 
-// The account an OK answers with, its tokens new; with no name to show, the recorder saves the sign-in and draws
-// nothing.
-function userData(fault, withName = true) {
+// The account an OK answers with, its tokens new.
+function userData(fault) {
   issued = { tokenA: newToken(), tokenB: newToken(), userToken: issued ? issued.userToken : newToken() };
   return {
     token: { token_a: issued.tokenA, token_b: issued.tokenB, token_f: newToken() },
-    user: { user_token: issued.userToken, name: withName ? "山田 太郎" : "" },
+    user: { user_token: issued.userToken, name: "山田 太郎" },
     timerecorder: {
       time_zone_offset: "32400000",
       record_button: [
@@ -85,11 +58,8 @@ function isPunchAsSent(fields) {
 }
 
 function requestKind(fields) {
-  if (fields.get("page_id") === "get_environment") return "environment";
   if (fields.get("page_id") === "account_verify") return "sign-in";
-  if (fields.has("record_timestamp")) return "resend";
   if (fields.has("credential_code")) return "punch";
-  if (fields.has("input_hash")) return "timecard-link";
   if (fields.has("timerecorder_id")) return "load-check";
   return "unknown";
 }
@@ -112,14 +82,12 @@ function signIn(fields, fault) {
     return { result: "NG", code: "010" };
   }
   state.write("authentication", { authenticated: true });
-  return { result: "OK", user_data: userData(fault, fault !== "sign-in-ok-without-name") };
+  return { result: "OK", user_data: userData(fault) };
 }
 
 function answerFor(kind, fields) {
   const fault = state.read("fault").fault;
   switch (kind) {
-    case "environment":
-      return { answer: { result: "OK", environment: {} } };
     case "sign-in":
       if (fault === "sign-in-998") return { answer: { result: "NG", code: "998" } };
       return { answer: signIn(fields, fault), held: fault === "sign-in-held" };
@@ -129,21 +97,12 @@ function answerFor(kind, fields) {
         return { answer: { result: "NG", code: "001" } };
       }
       return { answer: { result: "OK", user_data: userData(fault) } };
-    case "timecard-link":
-      if (fault === "timecard-link-ng") return { answer: { result: "NG", code: "999" } };
-      return {
-        answer: { result: "OK", location: "timecard/", params: "?page_id=/working/monthly_individual_working_list" },
-        held: fault === "timecard-link-held",
-      };
     case "punch":
       if (fault === "punch-998") return { answer: { result: "NG", code: "998" } };
       if (fault === "punch-redirected") return { redirected: true };
       if (!isPunchAsSent(fields)) return { answer: { result: "NG", code: "999" } };
       recordPunch(fields.get("id"));
       return { answer: { result: "OK" }, held: fault === "punch-held" };
-    case "resend":
-      recordPunch(fields.get("id"));
-      return { answer: { result: "OK" } };
     default:
       return { answer: { result: "NG", code: "999" } };
   }
@@ -169,51 +128,10 @@ function answerGateway(request, response) {
   });
 }
 
-function serveFile(response, filePath) {
-  response.writeHead(200, { "Content-Type": CONTENT_TYPES[path.extname(filePath)], ...NO_CACHE });
-  response.end(fs.readFileSync(filePath));
-}
-
-function serveRecorder(response) {
-  const fault = state.read("fault").fault;
-  if (fault === "recorder-503-empty") {
-    response.writeHead(503);
-    response.end();
-    return;
-  }
-  const status = RECORDER_FAULT_STATUS[fault];
-  if (status) {
-    // An error page with a body, as a real server sends: Chromium fails the navigation on an empty error answer.
-    response.writeHead(status, { "Content-Type": CONTENT_TYPES[".html"], ...NO_CACHE });
-    response.end(`<!DOCTYPE html><title>${status}</title><h1>${status}</h1>`);
-    return;
-  }
-  const page = fs.readFileSync(path.join(ROOT, "recorder", "index.html"), "utf8");
-  response.writeHead(200, { "Content-Type": CONTENT_TYPES[".html"], ...NO_CACHE });
-  const head = RECORDER_HEAD_FOR_FAULT[fault];
-  response.end(head ? page.replace("</head>", `${head}</head>`) : page);
-}
-
-function serveTimecard(response) {
-  if (state.read("fault").fault === "timecard-session-expired") {
-    serveFile(response, path.join(ROOT, "timecard", "session-expired.html"));
-    return;
-  }
-  const template = fs.readFileSync(path.join(ROOT, "timecard", "index.html"), "utf8");
-  const shownDialog = TIMECARD_DIALOG_FOR_FAULT[state.read("fault").fault] || "";
-  response.writeHead(200, { "Content-Type": CONTENT_TYPES[".html"], ...NO_CACHE });
-  response.end(template.replace("{{dialog}}", shownDialog).replace("{{rows}}", rows.monthRows(new Date(), state.read("timecard"))));
-}
-
 const server = http.createServer((request, response) => {
   const pathname = new URL(request.url || "/", "http://127.0.0.1").pathname;
   console.log("[remote-emulator]", request.method, pathname);
   if (request.method === "POST" && pathname === GATEWAY_PATH) return answerGateway(request, response);
-  if (request.method === "GET" && pathname === "/recorder/") return serveRecorder(response);
-  if (request.method === "GET" && pathname === "/recorder/recorder.js") {
-    return serveFile(response, path.join(ROOT, "recorder", "recorder.js"));
-  }
-  if (request.method === "GET" && pathname === "/timecard/") return serveTimecard(response);
   if (pathname === "/admin" || pathname.startsWith("/admin/")) return admin.handle(request, response, server.address().port);
   // A test's fence: its line, logged above as every request's, comes after every line logged before it.
   if (request.method === "GET" && pathname.startsWith("/__fence/")) {
@@ -228,7 +146,10 @@ const server = http.createServer((request, response) => {
 server.listen(PORT, "127.0.0.1", () => {
   const { port } = server.address();
   console.log(`[remote-emulator] listening on ${port}`);
-  console.log(`[remote-emulator] Mock King of Time recorder at http://127.0.0.1:${port}/recorder/, admin at /admin`);
+  console.log(
+    `[remote-emulator] The app's addresses for this mock: KOT_RECORDER_URL=http://127.0.0.1:${port}/recorder/ ` +
+      `KOT_ADMIN_URL=http://127.0.0.1:${port}/admin KOT_LOGIN_URL=http://localhost:${port}/admin`
+  );
   console.log(
     "[remote-emulator] State: node scripts/write-remote-emulator-state.js authenticated | valid-credentials | password | timecard | yesterday | period | fault"
   );

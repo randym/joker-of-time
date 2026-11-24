@@ -86,10 +86,4 @@ function periods(today, timecard) {
   };
 }
 
-/** This month's rows, for the recorder's own timecard page. */
-function monthRows(today, timecard) {
-  const [first, last] = periods(today, { ...timecard, periodBeginsToday: false }).current;
-  return periodRows(first, last, today, timecard);
-}
-
-module.exports = { periodRows, periods, monthRows };
+module.exports = { periodRows, periods };

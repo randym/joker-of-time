@@ -2,8 +2,8 @@
 
 /**
  * remote-emulator's state: one JSON file per fact, read by the server on every request and written by
- * scripts/write-remote-emulator-state.js, the server (sign-in, punches) and the helper's check.
- * MOCK_STATE_DIR moves the files, so the check never overwrites the state yarn start's mock is using.
+ * scripts/write-remote-emulator-state.js and the server (sign-in, punches).
+ * MOCK_STATE_DIR moves the files, so the driver tests never overwrite the state yarn start's mock is using.
  */
 const fs = require("fs");
 const path = require("path");
@@ -11,7 +11,7 @@ const path = require("path");
 const DIRECTORY = process.env.MOCK_STATE_DIR ? path.resolve(process.env.MOCK_STATE_DIR) : __dirname;
 
 const DEFAULTS = {
-  // Whether the gateway accepts the recorder's saved sign-in on load; a successful sign-in sets it.
+  // Whether the gateway's session stands, which a load check needs: a successful sign-in opens it.
   authentication: { authenticated: false },
   // Whether the gateway and the admin form accept the ID and password at sign-in.
   credentials: { valid: true },
@@ -26,24 +26,12 @@ const DEFAULTS = {
 };
 
 const FAULTS = [
-  "recorder-403",
-  "recorder-404",
-  "recorder-503",
-  "recorder-503-empty",
-  "punch-buttons-covered",
   "load-check-998",
   "sign-in-998",
-  "sign-in-gateway-insecure",
-  "sign-in-ok-without-name",
   "sign-in-held",
-  "timecard-link-ng",
-  "timecard-link-held",
   "punch-998",
   "punch-held",
   "punch-redirected",
-  "timecard-session-expired",
-  "timecard-session-expired-over-table",
-  "timecard-other-dialog",
   "admin-redirect-foreign",
   "admin-form-action-foreign",
   "admin-door-expired",
