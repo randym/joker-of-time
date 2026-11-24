@@ -29,6 +29,26 @@ final class BrowserIDTests: XCTestCase {
         XCTAssertEqual(storage.item?.browserID, "browser-1")
     }
 
+    /// A save over an item that couldn't be read keeps the id the item has: the save changes the login and the password
+    /// in place and makes none. An item without one gets one only from a read that succeeds, below.
+    func testASaveOverAnUnreadableItemKeepsTheIDItHasAndMakesNone() {
+        let withID = InMemoryCredentialStorage(
+            item: CredentialItem(login: "employee-1", password: "correct-horse", browserID: "browser-1")
+        )
+        let withoutID = InMemoryCredentialStorage(
+            item: CredentialItem(login: "employee-1", password: "correct-horse", browserID: nil)
+        )
+        for storage in [withID, withoutID] {
+            storage.refuseReads()
+            _ = CredentialRules(storage: storage).applySettingsClose(
+                login: "employee-1", typedPassword: "battery", loginFromRead: true
+            )
+        }
+
+        XCTAssertEqual(withID.item, CredentialItem(login: "employee-1", password: "battery", browserID: "browser-1"))
+        XCTAssertEqual(withoutID.item, CredentialItem(login: "employee-1", password: "battery", browserID: nil))
+    }
+
     /// An item 1.1.0 stored, which has none, gets one at its first read, written back and given from then on. When the
     /// write is refused the read fails: an id given and not kept would change at every turn.
     func testAnItemWithoutOneGetsOneAtItsFirstReadAndKeepsIt() throws {
