@@ -16,13 +16,14 @@ final class LaunchTests: FakeHelperTestCase {
         XCTAssertEqual(outcome("sync"), .nodeNotFound)
     }
 
-    /// A helper that died while idle, its end not yet heard, is not written to: the next request goes to a fresh
-    /// helper, once, and its answer is the command's. Sent to the dead one, a clock-in that reached no helper would be
+    /// A request whose write fails never reached the helper: it is written once more, to a fresh helper, and that
+    /// helper's answer is the command's. Taken as sent to a helper that died, a clock-in that reached no helper would be
     /// state unknown, and the user told something went wrong.
-    func testAHelperThatDiedWhileIdleIsReplacedForTheNextRequest() throws {
+    func testARequestWhoseWriteFailsGoesOnceToAFreshHelper() throws {
         let clockedIn = timecard(in: "09:00", out: nil)
-        // The sync's answer is the fake's last: its input closed first, so the clock-in sent at that answer finds it gone.
-        try startQueue(plan: ["last " + ok(), ok(clockedIn)])
+        // The sync's fake closes its input before it answers and holds on after, so the clock-in sent at that answer
+        // finds it running, and its write fails.
+        try startQueue(plan: ["hold last " + ok(), ok(clockedIn)])
         let sync = ask(.sync)
         let clockIn = ask(.clockIn)
         wait(for: [sync, clockIn], timeout: 5)

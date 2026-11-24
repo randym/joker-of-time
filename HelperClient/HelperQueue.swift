@@ -177,10 +177,11 @@ public final class HelperQueue {
     }
 
     /// Writes the request's line and arms its deadline. A write fails only when the helper is already gone, so the
-    /// request never reached it: it is written once more, to a fresh helper.
+    /// request never reached it: it is written once more, to a fresh helper. That is also how a helper that died while
+    /// idle is found when its exit is still queued behind this request.
     private func write(_ line: Data, id: String, name: HelperRequestName, for current: HelperTurn, isRetry: Bool) -> [() -> Void] {
         dispatchPrecondition(condition: .onQueue(queue))
-        guard let target = helperTakingRequests() else {
+        guard let target = helper ?? startHelper() else {
             return act(on: current.helperCouldNotStart(), for: current)
         }
         let deadline = DispatchWorkItem { [weak self, weak target] in
@@ -203,18 +204,6 @@ public final class HelperQueue {
             drop(target)
             return write(line, id: id, name: name, for: current, isRetry: true)
         }
-    }
-
-    /// The helper that takes the next request, started when none is running. One that died while idle can still be the
-    /// current helper here, its exit queued behind this command: it is dropped.
-    private func helperTakingRequests() -> HelperProcess? {
-        dispatchPrecondition(condition: .onQueue(queue))
-        if let current = helper {
-            if current.isRunning { return current }
-            log(.info, "the helper (pid \(current.pid)) is gone, so a fresh one is started")
-            drop(current)
-        }
-        return startHelper()
     }
 
     private func startHelper() -> HelperProcess? {

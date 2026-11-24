@@ -5,7 +5,8 @@
 # A step is a response line, its @ID@ replaced by the request's id, or one of:
 #   delay <seconds> <step>       the step, after a pause
 #   hold <step>                  the step; then, once its input ends, it waits for <plan>.release (at most 10 s)
-#   last <step>                  closes its input, so nothing written after can reach it, does the step and exits
+#   last <step>                  closes its input, so nothing written after can reach it, and does the step; it then
+#                                exits as its input's end says, after any hold
 #   split <response>             its first 10 characters, a 0.5 s pause, then the rest
 #   hang                         no answer; it ends on terminate (and by itself after 30 s)
 #   hang-past-terminate          ignores terminate, and its child, which ignores it too, holds stdout for 5 s
@@ -38,9 +39,9 @@ act() {
             act "${1#hold }"
             ;;
         "last "*)
-            exec 0<&-
+            # From /dev/null, its read loop ends at EOF, quietly.
+            exec 0</dev/null
             act "${1#last }"
-            exit 0
             ;;
         "split "*)
             response=$(with_id "${1#split }")
