@@ -28,6 +28,24 @@ final class SessionStateTests: XCTestCase {
         }
     }
 
+    /// The state to apply comes in the response, placed once from the latest read: for an unconfirmed punch, its
+    /// follow-up sync's. Placed from the punch's own read instead, the menu shows the session as it was before that sync.
+    func testTheResponseCarriesTheStatePlacedFromTheLatestRead() {
+        let read = Timecards.timecard(in: "09:05")
+        XCTAssertEqual(
+            AppCommand.sync(.wake).response(after: .success(read), retriesSoFar: 0, calendar: calendar).state,
+            SessionState(read, calendar: calendar)
+        )
+        let own = Timecards.timecard(in: "09:00", syncedAt: "2026-11-24T09:00:10.000Z")
+        let followUp = Timecards.timecard(in: "09:00", syncedAt: "2026-11-24T09:00:40.000Z")
+        XCTAssertEqual(
+            AppCommand.clockOut.response(
+                after: .punchUnconfirmed(own, followUpSync: .success(followUp)), retriesSoFar: 0, calendar: calendar
+            ).state,
+            SessionState(followUp, calendar: calendar)
+        )
+    }
+
     func testHoursFrom24To47AreTheNextDaysAndFrom48AreNotPlaced() {
         let lastPlaced = SessionState(Timecards.timecard(in: "09:00", out: "47:59"), calendar: calendar)
         XCTAssertEqual(lastPlaced?.clockedOutAt, Timecards.at(25, 23, 59))

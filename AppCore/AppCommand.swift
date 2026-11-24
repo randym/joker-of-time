@@ -42,6 +42,9 @@ public struct CommandResponse: Equatable {
     public let retryDelay: TimeInterval?
     /// The prompt to show, or nil.
     public let notice: Notice?
+    /// The session state to apply, placed from the latest read the outcome carries; nil when it carries none the app
+    /// can place.
+    public let state: SessionState?
     /// Whether to offer Start Work, if the state just applied calls for it.
     public let considersStartWork: Bool
 }
@@ -53,21 +56,25 @@ extension AppCommand {
 
     /// What follows the queue's outcome, after `retriesSoFar` retries of this command, its read placed on `calendar`.
     public func response(after outcome: HelperOutcome, retriesSoFar: Int, calendar: Calendar) -> CommandResponse {
-        let outcome = outcome.placed(on: calendar)
-        let retryDelay = retryDelay(after: outcome, retriesSoFar: retriesSoFar)
+        let state = outcome.read.flatMap { SessionState($0, calendar: calendar) }
+        let answered = outcome.answered(with: state)
+        let retryDelay = retryDelay(after: answered, retriesSoFar: retriesSoFar)
         return CommandResponse(
-            siteReachable: outcome.siteReachability,
+            siteReachable: answered.siteReachability,
             retryDelay: retryDelay,
             // An answer about to be retried tells nobody: a wake with the site down would otherwise put up
             // CannotReachSite at every attempt. 1.1.0 showed one prompt, after the last.
-            notice: retryDelay == nil ? Notice(after: outcome) : nil,
-            considersStartWork: considersStartWork(after: outcome)
+            notice: retryDelay == nil ? Notice(after: answered) : nil,
+            state: state,
+            considersStartWork: considersStartWork(after: answered)
         )
     }
 
     /// What follows a check that stopped the command before it reached the queue: its notice alone.
     public func response(after failure: CheckFailure) -> CommandResponse {
-        CommandResponse(siteReachable: nil, retryDelay: nil, notice: notice(after: failure), considersStartWork: false)
+        CommandResponse(
+            siteReachable: nil, retryDelay: nil, notice: notice(after: failure), state: nil, considersStartWork: false
+        )
     }
 
     private func retryDelay(after outcome: HelperOutcome, retriesSoFar: Int) -> TimeInterval? {
@@ -96,10 +103,11 @@ extension AppCommand {
 }
 
 extension HelperOutcome {
-    /// The outcome as the app answers it: a success whose timecard can't be placed is the contract's
-    /// unreadable_timecard. Its state isn't applied, and answered as a success it would tell nobody.
-    func placed(on calendar: Calendar) -> HelperOutcome {
-        guard case .success(let read?) = self, SessionState(read, calendar: calendar) == nil else { return self }
+    /// The outcome as the app answers it, `state` being what its latest read placed as: a success whose read couldn't be
+    /// placed is the contract's unreadable_timecard. Its state isn't applied, and answered as a success it would tell
+    /// nobody.
+    func answered(with state: SessionState?) -> HelperOutcome {
+        guard case .success(.some) = self, state == nil else { return self }
         return .failed(.unreadableTimecard, nil)
     }
 

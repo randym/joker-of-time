@@ -13,6 +13,8 @@ public struct SessionState: Equatable {
     public let isWorkingDay: Bool
     public let clockedInAt: Date?
     public let clockedOutAt: Date?
+    /// When the timecard was read, as it gives it: two reads of the same session are told apart by it.
+    public let syncedAt: String
 
     /// Nil when the timecard's date or one of its times can't be placed (the contract writes YYYY-MM-DD and HH:mm): a
     /// read the app can't place is not applied.
@@ -25,6 +27,7 @@ public struct SessionState: Equatable {
             return nil
         }
         isWorkingDay = timecard.isWorkingDay
+        syncedAt = timecard.syncedAt
     }
 
     public var isWorking: Bool { clockedInAt != nil && clockedOutAt == nil }

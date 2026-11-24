@@ -1,10 +1,9 @@
 import Foundation
-import HelperClient
 
-/// One stop-work prompt at a time, each decided on the timecard a sync just read. A value the app holds on main.
+/// One stop-work prompt at a time, each decided on the state a sync just read. A value the app holds on main.
 public struct StopWorkPrompting {
     private var stopWorkSyncPending = false
-    private var lastDecidedRead: Timecard?
+    private var lastDecidedState: SessionState?
 
     public init() {}
 
@@ -16,10 +15,10 @@ public struct StopWorkPrompting {
         return true
     }
 
-    /// A sync ended: the prompt to show, if any. The stop-work sync's read decides in any wording; another sync's
-    /// success only once the planned end has come, and never while the stop-work sync is pending.
+    /// A sync ended, with the state its response carries: the prompt to show, if any. The stop-work sync's read decides
+    /// in any wording; another sync's only once the planned end has come, and never while the stop-work sync is pending.
     public mutating func syncEnded(
-        _ source: SyncSource, outcome: HelperOutcome, workday: TimeInterval, now: Date, calendar: Calendar
+        _ source: SyncSource, state: SessionState?, workday: TimeInterval, now: Date
     ) -> StopWorkPrompt? {
         if source == .stopWork {
             // Any end frees it: one that failed or was cancelled would otherwise hold back every due for the day.
@@ -28,11 +27,9 @@ public struct StopWorkPrompting {
             return nil
         }
         // A sync that joined another ends on the same read; the first to end decided it.
-        guard case .success(let read?) = outcome, read != lastDecidedRead else { return nil }
-        lastDecidedRead = read
-        guard let prompt = SessionState(read, calendar: calendar)?.stopWorkPrompt(workday: workday, now: now) else {
-            return nil
-        }
+        guard let state, state != lastDecidedState else { return nil }
+        lastDecidedState = state
+        guard let prompt = state.stopWorkPrompt(workday: workday, now: now) else { return nil }
         return source == .stopWork || prompt != .early ? prompt : nil
     }
 }

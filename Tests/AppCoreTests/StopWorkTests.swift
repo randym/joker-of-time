@@ -14,7 +14,8 @@ final class StopWorkTests: XCTestCase {
     private func end(
         _ prompting: inout StopWorkPrompting, _ source: SyncSource, _ outcome: HelperOutcome, at now: Date? = nil
     ) -> StopWorkPrompt? {
-        prompting.syncEnded(source, outcome: outcome, workday: workday, now: now ?? evening, calendar: Timecards.tokyo)
+        let state = AppCommand.sync(source).response(after: outcome, retriesSoFar: 0, calendar: Timecards.tokyo).state
+        return prompting.syncEnded(source, state: state, workday: workday, now: now ?? evening)
     }
 
     func testASecondDueWhileItsSyncIsPendingAsksForNone() {
