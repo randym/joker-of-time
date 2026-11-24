@@ -78,11 +78,39 @@ enum HelperRequestName: String {
         }
     }
 
-    /// Whether the contract gives this request that answer. punch_unconfirmed comes only after a click, so only to
-    /// clock-in and clock-out (src/contract.ts, Punches).
+    /// The contract's table of answers: whether the helper gives this request that answer. Any request can succeed;
+    /// each error code comes only from the steps that fail that way (src/commands.ts at 3a9070f: each command's steps,
+    /// and the code each failure becomes). Any other answer is a protocol fault.
     func allows(_ answer: HelperAnswer) -> Bool {
-        guard case .failed(.punchUnconfirmed, _) = answer else { return true }
-        return self == .clockIn || self == .clockOut
+        guard case .failed(let code, _) = answer else { return true }
+        return Self.answered(with: code).contains(self)
+    }
+
+    /// The requests the helper answers with this code.
+    private static func answered(with code: HelperErrorCode) -> Set<HelperRequestName> {
+        switch code {
+        // A page load, the recorder's gateway or the browser, which every request uses.
+        case .notFound, .serverError, .siteUnreachable, .timeout, .unknown:
+            return [.authenticate, .sync, .clockIn, .clockOut]
+        // The gateway refusing the account, which only a sign-in asks it.
+        case .invalidCredentials:
+            return [.authenticate]
+        // Only an authenticate line can be one the helper can't take: an empty login or password (src/contract.ts,
+        // readRequest).
+        case .invalidRequest:
+            return [.authenticate]
+        // The signed-in recorder and the timecard, which a sign-in never opens.
+        case .authenticationRequired, .unreadableTimecard:
+            return [.sync, .clockIn, .clockOut]
+        // Refused before the click, each by its own command's check of the timecard.
+        case .alreadyClockedIn:
+            return [.clockIn]
+        case .notClockedIn, .alreadyClockedOut:
+            return [.clockOut]
+        // Only after a click.
+        case .punchUnconfirmed:
+            return [.clockIn, .clockOut]
+        }
     }
 }
 

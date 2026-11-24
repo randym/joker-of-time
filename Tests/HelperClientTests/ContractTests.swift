@@ -37,4 +37,25 @@ final class ContractTests: XCTestCase {
             HelperResponse(id: "clock-in-2", answer: .failed(.alreadyClockedIn, timecard))
         )
     }
+
+    /// Each request against each code: the helper gives a code only where its steps fail that way, and anything else
+    /// is a protocol fault. Let through, an answer the helper can't give shows the user a prompt about something the
+    /// request never did: AlreadyClockedIn for a sync, which clicked nothing.
+    func testEachRequestAllowsOnlyTheCodesTheContractGivesIt() {
+        // From src/commands.ts at 3a9070f: each command's steps, and the code each failure becomes.
+        let everyRequest: Set<HelperErrorCode> = [.notFound, .serverError, .siteUnreachable, .timeout, .unknown]
+        let timecardRead: Set<HelperErrorCode> = [.authenticationRequired, .unreadableTimecard]
+        let given: [HelperRequestName: Set<HelperErrorCode>] = [
+            .authenticate: everyRequest.union([.invalidCredentials, .invalidRequest]),
+            .sync: everyRequest.union(timecardRead),
+            .clockIn: everyRequest.union(timecardRead).union([.alreadyClockedIn, .punchUnconfirmed]),
+            .clockOut: everyRequest.union(timecardRead).union([.notClockedIn, .alreadyClockedOut, .punchUnconfirmed]),
+        ]
+        for (request, codes) in given {
+            XCTAssertTrue(request.allows(.ok(nil)), "\(request) answered ok")
+            for code in HelperErrorCode.allCases {
+                XCTAssertEqual(request.allows(.failed(code, nil)), codes.contains(code), "\(request) answered \(code)")
+            }
+        }
+    }
 }
