@@ -191,6 +191,7 @@ final class DriverTests: RemoteEmulatorTestCase {
     }
 
     /// A clock-in past its deadline sends no punch: the queue cancels its Task, and a cancelled one sends nothing more.
+    /// The held timecard is served once the deadline has passed, so a command still running would go on to its punch.
     func testAClockInPastItsDeadlineSendsNoPunch() throws {
         try mockState("timecard", "working-not-clocked-in")
         try mockState("fault", "admin-timecard-held")
@@ -198,18 +199,12 @@ final class DriverTests: RemoteEmulatorTestCase {
             site: site, timings: HelperTimings(request: 30, authenticate: 5, sync: 5, clock: 1.5),
             credentials: { Self.credentials }, log: { _, _ in }, onEvent: { _ in }
         )
-        let answered = expectation(description: "clock-in answered")
-        var heard: HelperOutcome?
-        queue.run(.clockIn, for: "clock-in") { outcome, _ in
-            heard = outcome
-            answered.fulfill()
-        }
-        wait(for: [answered], timeout: 10)
+        defer { queue.stop() }
+        let heard = outcome(of: .clockIn, on: queue)
         try mockState("fault", "none")
-        let later = expectation(description: "nothing more")
-        later.isInverted = true
-        wait(for: [later], timeout: 2)
-        queue.stop()
+        let released = expectation(description: "the timecard released, and nothing sent after it")
+        released.isInverted = true
+        wait(for: [released], timeout: 2)
 
         XCTAssertEqual(heard, .stateUnknown)
         XCTAssertEqual(mockSaid("gateway punch"), 0)

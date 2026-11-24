@@ -115,6 +115,18 @@ function serveTimecard(response, period, paddingBytes = 0) {
   serve(response, paddingBytes ? `${text}<!--${"x".repeat(paddingBytes)}-->` : text);
 }
 
+// Held while its fault stands, as a page that hangs, then served: a client still waiting reads it and goes on. One
+// that gave up has closed the request, and nothing is served.
+function holdTimecard(response) {
+  const check = setInterval(() => {
+    if (state.read("fault").fault === "admin-timecard-held") return;
+    clearInterval(check);
+    log("timecard released");
+    serveTimecard(response, "current");
+  }, 50);
+  response.on("close", () => clearInterval(check));
+}
+
 // The site's address sends the browser on to the login host, as s3.ta sends it to login.ta.
 function openAdmin(request, response, url, port) {
   if (url.hostname === "localhost") {
@@ -175,7 +187,7 @@ function timecardByLink(request, response, url, port) {
   log(`timecard${fault && fault.startsWith("admin-") ? ` (${fault})` : ""}`);
   if (fault === "admin-page-expired") return serveExpired(request, response);
   if (fault === "admin-form-served-back") return serveSignInForm(response, port);
-  if (fault === "admin-timecard-held") return undefined;
+  if (fault === "admin-timecard-held") return holdTimecard(response);
   if (fault === "admin-timecard-oversized") return serveTimecard(response, "current", state.read("fault").paddingBytes);
   if (fault === "admin-timecard-404") {
     response.writeHead(404, PAGE_HEADERS);
