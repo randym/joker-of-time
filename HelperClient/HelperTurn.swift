@@ -162,6 +162,9 @@ struct HelperTurn<Caller> {
         switch answer {
         case .ok(let timecard):
             return .end(.success(timecard), owesSync: false)
+        case .failed(.invalidCredentials, _) where stopped:
+            // The admin form refused the credentials the stop may have come to replace, as a stopped sign-in's refusal.
+            return cancelled()
         case .failed(.authenticationRequired, let timecard):
             if stopped { return cancelled() }
             // Asked again after this turn's own sign-in: the site's fault, not a sign-in to retry, which would sign in

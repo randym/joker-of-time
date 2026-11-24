@@ -74,4 +74,20 @@ final class SessionTests: FakeDriverTestCase {
         XCTAssertEqual(namesSent(), ["authenticate", "authenticate", "sync"])
         XCTAssertEqual(driversUsed(), [1, 2, 2])
     }
+
+    /// A command's refusal answered after stop() is heard as cancelled, as a sign-in's is, and the next command signs
+    /// in: the admin form refused the credentials the stop came to replace. Heard as refused, it would show LoginFailed
+    /// to the user who has just saved good ones.
+    func testACommandsRefusalAnsweredAfterAStopIsHeardAsCancelled() {
+        startQueue(plan: [signIn, .answerAfter(0.5, .failed(.invalidCredentials, nil)), signIn, ok()])
+        let stopped = ask(.sync, as: "stopped")
+        XCTAssertTrue(waitUntil(seconds: 5) { requests.count == 2 }, "the sync was not sent")
+        queue.stop()
+        let afterStop = ask(.sync, as: "after the stop")
+        wait(for: [stopped, afterStop], timeout: 5)
+
+        XCTAssertEqual(outcome("stopped"), .cancelled)
+        XCTAssertEqual(outcome("after the stop"), .success(nil))
+        XCTAssertEqual(namesSent(), ["authenticate", "sync", "authenticate", "sync"])
+    }
 }

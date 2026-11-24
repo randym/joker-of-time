@@ -25,6 +25,22 @@ public struct HelperCredentials {
     }
 }
 
+/// The credentials ride in the turn's steps and the driver's requests, through code that logs: printed, interpolated,
+/// reflected or dumped, they show none of their values.
+extension HelperCredentials: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    public var description: String {
+        "HelperCredentials(not shown)"
+    }
+
+    public var debugDescription: String {
+        description
+    }
+
+    public var customMirror: Mirror {
+        Mirror(self, children: [], displayStyle: .struct)
+    }
+}
+
 /// Today's row of the timecard, as the driver read it.
 public struct Timecard: Equatable, Sendable {
     /// The day the command started, YYYY-MM-DD.
