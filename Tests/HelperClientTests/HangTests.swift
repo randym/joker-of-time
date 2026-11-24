@@ -49,6 +49,20 @@ final class HangTests: FakeHelperTestCase {
         XCTAssertEqual(outcome("clock-in"), .stateUnknown)
     }
 
+    /// A helper whose output ends while it keeps running is ended, and its command is state unknown. Let go running, it
+    /// would hold its browser open beside each fresh helper for the app's life.
+    func testAHelperWhoseOutputEndsWhileItRunsIsEnded() throws {
+        try startQueue(plan: ["hang-with-output-closed"])
+        let clockIn = ask(.clockIn)
+        wait(for: [clockIn], timeout: 5)
+
+        XCTAssertEqual(outcome("clock-in"), .stateUnknown)
+        let pids = pidsRead()
+        XCTAssertEqual(pids.count, 1)
+        // By itself, it would run for 30 s.
+        XCTAssertTrue(waitUntil(seconds: 3) { pids.allSatisfy { kill($0, 0) != 0 } }, "the helper is still running")
+    }
+
     /// A clock command whose helper dies: its state is unknown, the next command, a sync, pays the sync owed (one sync
     /// is sent), and the punch is not sent again. Sent again, a punch that landed before the death is punched twice.
     func testAClockCommandWhoseHelperDiesIsStateUnknownAndTheNextSyncPaysTheSyncOwed() throws {

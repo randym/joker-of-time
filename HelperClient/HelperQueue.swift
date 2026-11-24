@@ -261,12 +261,14 @@ public final class HelperQueue {
         deliver(calls + act(on: next, for: current))
     }
 
-    /// Every line the helper wrote has been read. Unasked, that ends the turn it had in flight; a helper being ended
-    /// settles on its exit instead.
+    /// Every line the helper wrote has been read. Unasked, it can answer nothing more, yet it may still be running, its
+    /// output closed: it is ended, whether a request was in flight on it, it was idle or it was stopped, and the turn it
+    /// had in flight ends now. A helper already being ended settles on its exit instead.
     private func outputEnded(_ source: HelperProcess) {
         dispatchPrecondition(condition: .onQueue(queue))
-        if helper === source { helper = nil }
-        guard !source.isEnding, let request = inFlight, request.helper === source else { return }
+        guard !source.isEnding else { return }
+        drop(source)
+        guard let request = inFlight, request.helper === source else { return }
         log(.error, "the helper's output ended during \(request.id)")
         deliver(settleHelperEnded())
     }
