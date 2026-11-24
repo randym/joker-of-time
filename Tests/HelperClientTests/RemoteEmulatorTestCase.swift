@@ -3,11 +3,8 @@ import XCTest
 
 /// Runs remote-emulator, the mock King of Time, for a test class: one mock on a free port of 127.0.0.1, its state
 /// emptied before each test and set through its writer script (the one owner of the state's format), and what it
-/// logged kept, for what it was sent. Node is asdf's install of the version the repo's .tool-versions names when the
-/// Mac has it, else asdf's other nodejs installs, the highest version first, else the first node in the test process's
-/// PATH, then /opt/homebrew/bin/node, then /usr/local/bin/node: the mock uses nothing version-specific. asdf's shims
-/// are never taken: a shim runs only the pinned version, so it refuses when that install is missing. With none, a test
-/// fails, naming every place it looked.
+/// logged kept, for what it was sent. Node is asdf's install of the version the repo's .tool-versions pins, nothing
+/// else: without it a test fails, saying to run `asdf install` in the repo.
 class RemoteEmulatorTestCase: XCTestCase {
     static let repository = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -81,32 +78,16 @@ class RemoteEmulatorTestCase: XCTestCase {
     }
 
     private static func node() throws -> URL {
-        let places = try nodePlaces()
-        guard let node = places.first(where: FileManager.default.isExecutableFile(atPath:)) else {
-            throw NodeMissing(places: places)
+        let versions = try String(contentsOf: repository.appendingPathComponent(".tool-versions"), encoding: .utf8)
+        let line = versions.split(separator: "\n").first { $0.hasPrefix("nodejs ") }
+        let version = try XCTUnwrap(line?.split(separator: " ").last, ".tool-versions names no nodejs")
+        let asdf = ProcessInfo.processInfo.environment["ASDF_DATA_DIR"]
+            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".asdf").path
+        let node = URL(fileURLWithPath: asdf).appendingPathComponent("installs/nodejs/\(version)/bin/node")
+        guard FileManager.default.isExecutableFile(atPath: node.path) else {
+            throw NodeMissing(path: node.path)
         }
-        return URL(fileURLWithPath: node)
-    }
-
-    private static func nodePlaces() throws -> [String] {
-        let environment = ProcessInfo.processInfo.environment
-        let asdf = environment["ASDF_DATA_DIR"].map { URL(fileURLWithPath: $0) }
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".asdf")
-        let shims = asdf.appendingPathComponent("shims").path
-        let path = (environment["PATH"] ?? "").split(separator: ":").map { "\($0)/node" }
-        return try (asdfNodes(in: asdf) + path + ["/opt/homebrew/bin/node", "/usr/local/bin/node"])
-            .filter { URL(fileURLWithPath: $0).deletingLastPathComponent().path != shims }
-    }
-
-    private static func asdfNodes(in asdf: URL) throws -> [String] {
-        let toolVersions = try String(contentsOf: repository.appendingPathComponent(".tool-versions"), encoding: .utf8)
-        let line = toolVersions.split(separator: "\n").first { $0.hasPrefix("nodejs ") }
-        let pinned = String(try XCTUnwrap(line?.split(separator: " ").last, ".tool-versions names no nodejs"))
-        let installs = asdf.appendingPathComponent("installs/nodejs")
-        let installed = try FileManager.default.fileExists(atPath: installs.path)
-            ? FileManager.default.contentsOfDirectory(atPath: installs.path) : []
-        let others = installed.filter { $0 != pinned }.sorted { $0.compare($1, options: .numeric) == .orderedDescending }
-        return ([pinned] + others).map { installs.appendingPathComponent("\($0)/bin/node").path }
+        return node
     }
 
     private static func startMock() throws {
@@ -136,8 +117,8 @@ class RemoteEmulatorTestCase: XCTestCase {
     private struct MockDidNotStart: Error {}
 
     private struct NodeMissing: LocalizedError {
-        let places: [String]
-        var errorDescription: String? { "no node found; looked at \(places.joined(separator: ", "))" }
+        let path: String
+        var errorDescription: String? { "no node at \(path): run `asdf install` in \(RemoteEmulatorTestCase.repository.path)" }
     }
 }
 
