@@ -30,22 +30,16 @@ final class RecorderGateway {
     private static let twoStepCodes: Set<String> = ["112", "113"]
     /// The code the gateway answers when the site itself is failing.
     private static let siteFailingCode = "998"
+    /// What jQuery sends with the script's requests, besides the page's address and origin.
+    private static let headers = ["X-Requested-With": "XMLHttpRequest", "Accept": "application/json, text/javascript, */*; q=0.01"]
 
     private let site: SiteAddresses
     private let connection: SiteConnection
-    private let headers: [String: String]
     private var account: RecorderAccount?
 
     init(site: SiteAddresses, bound: TimeInterval) {
         self.site = site
         connection = SiteConnection(site: site, bound: bound)
-        let port = site.recorder.port.map { ":\($0)" } ?? ""
-        headers = [
-            "X-Requested-With": "XMLHttpRequest",
-            "Accept": "application/json, text/javascript, */*; q=0.01",
-            "Origin": "\(site.recorder.scheme ?? "https")://\(site.recorder.host ?? "")\(port)",
-            "Referer": site.recorder.absoluteString,
-        ]
     }
 
     func signIn(with credentials: HelperCredentials) async throws {
@@ -131,7 +125,7 @@ final class RecorderGateway {
             FormField(name: "version", value: Self.version),
             FormField(name: "d_param", value: String(Int64(Date().timeIntervalSince1970 * 1000))),
         ]
-        let answer = try await connection.post(sent, to: site.gateway, headers: headers)
+        let answer = try await connection.post(sent, to: site.gateway, from: site.recorder, headers: Self.headers)
         let parsed: Any
         do {
             parsed = try JSONSerialization.jsonObject(with: Data(answer.text.utf8))

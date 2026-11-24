@@ -39,16 +39,21 @@ final class SiteConnection {
         session.invalidateAndCancel()
     }
 
-    func get(_ url: URL, headers: [String: String] = [:]) async throws -> Answer {
-        try await send(URLRequest(url: url), headers: headers)
+    /// Gets the address; from a page, as a browser follows a link on it, naming the page.
+    func get(_ url: URL, from page: URL? = nil, headers: [String: String] = [:]) async throws -> Answer {
+        var request = URLRequest(url: url)
+        request.setValue(page?.absoluteString, forHTTPHeaderField: "Referer")
+        return try await send(request, headers: headers)
     }
 
-    /// Posts the fields form-encoded, as a browser posts a form.
-    func post(_ fields: [FormField], to url: URL, headers: [String: String] = [:]) async throws -> Answer {
+    /// Posts the fields form-encoded, as a browser posts a form from a page: naming the page and its origin.
+    func post(_ fields: [FormField], to url: URL, from page: URL, headers: [String: String] = [:]) async throws -> Answer {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.httpBody = Data(fields.map { "\(Self.encoded($0.name))=\(Self.encoded($0.value))" }.joined(separator: "&").utf8)
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.setValue(Self.origin(of: page), forHTTPHeaderField: "Origin")
+        request.setValue(page.absoluteString, forHTTPHeaderField: "Referer")
         return try await send(request, headers: headers)
     }
 
@@ -105,6 +110,12 @@ final class SiteConnection {
         let encoding = CFStringConvertIANACharSetNameToEncoding(name as CFString)
         guard encoding != kCFStringEncodingInvalidId else { return .utf8 }
         return String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(encoding))
+    }
+
+    /// scheme://host[:port], as a browser names a page's origin.
+    private static func origin(of page: URL) -> String {
+        let port = page.port.map { ":\($0)" } ?? ""
+        return "\(page.scheme ?? "")://\(page.host ?? "")\(port)"
     }
 
     private static func encoded(_ text: String) -> String {
