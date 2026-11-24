@@ -9,11 +9,10 @@ class RemoteEmulatorTestCase: XCTestCase {
     static let repository = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 
-    private static var mock: Process?
-    private static var port = 0
+    private static var running: Mock?
     private static let stateFolder = FileManager.default.temporaryDirectory
         .appendingPathComponent("remote-emulator-\(UUID().uuidString)")
-    private static let said = Lines()
+    private var mock: Mock!
     private var saidBefore = 0
 
     static let credentials = HelperCredentials(
@@ -22,24 +21,26 @@ class RemoteEmulatorTestCase: XCTestCase {
 
     override func setUpWithError() throws {
         try super.setUpWithError()
-        if Self.mock == nil { try Self.startMock() }
+        if Self.running == nil { Self.running = try Self.startMock() }
+        mock = Self.running
         for file in (try? FileManager.default.contentsOfDirectory(at: Self.stateFolder, includingPropertiesForKeys: nil)) ?? [] {
             try FileManager.default.removeItem(at: file)
         }
-        saidBefore = Self.said.count
+        fence()
+        saidBefore = mock.said.count
     }
 
     override class func tearDown() {
-        mock?.terminate()
-        mock = nil
+        running?.process.terminate()
+        running = nil
         super.tearDown()
     }
 
     /// The mock's site.
     var site: SiteAddresses {
         try! SiteAddresses(
-            recorder: URL(string: "http://127.0.0.1:\(Self.port)/recorder/")!,
-            admin: URL(string: "http://127.0.0.1:\(Self.port)/admin")!
+            recorder: URL(string: "http://127.0.0.1:\(mock.port)/recorder/")!,
+            admin: URL(string: "http://127.0.0.1:\(mock.port)/admin")!
         )
     }
 
@@ -57,7 +58,26 @@ class RemoteEmulatorTestCase: XCTestCase {
 
     /// How many lines the mock logged in this test ending with the text.
     func mockSaid(_ text: String) -> Int {
-        Self.said.since(saidBefore).filter { $0.hasSuffix(text) }.count
+        fence()
+        return mock.said.since(saidBefore).filter { $0.hasSuffix(text) }.count
+    }
+
+    /// Waits for every line the mock has logged. Its lines come through a pipe, read on another thread, so one may
+    /// still be on its way when it is counted. The mock logs each request as it comes, and its lines arrive in the order
+    /// written: once the line of a request sent now has come, every line before it has too.
+    private func fence() {
+        let id = UUID().uuidString
+        do {
+            _ = try Data(contentsOf: URL(string: "http://127.0.0.1:\(mock.port)/__fence/\(id)")!)
+        } catch {
+            return XCTFail("the mock did not answer the fence: \(error)")
+        }
+        let line = "[remote-emulator] GET /__fence/\(id)"
+        let giveUp = Date().addingTimeInterval(5)
+        while !mock.said.all.contains(line) {
+            guard Date() < giveUp else { return XCTFail("the mock's line for the fence did not come in 5 s") }
+            Thread.sleep(forTimeInterval: 0.01)
+        }
     }
 
     /// A driver for the mock, each request bounded as given, and what it logged.
@@ -90,7 +110,14 @@ class RemoteEmulatorTestCase: XCTestCase {
         return node
     }
 
-    private static func startMock() throws {
+    /// One run of the mock, a test class's own: nothing of one class's run (its port, its lines) reaches the next.
+    private struct Mock {
+        let process: Process
+        let port: Int
+        let said: Lines
+    }
+
+    private static func startMock() throws -> Mock {
         let process = Process()
         process.executableURL = try node()
         process.arguments = [repository.appendingPathComponent("scripts/serve-remote-emulator.js").path]
@@ -99,22 +126,36 @@ class RemoteEmulatorTestCase: XCTestCase {
         let output = Pipe()
         process.standardOutput = output
         process.standardError = output
+        let said = Lines()
         output.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
             if data.isEmpty { handle.readabilityHandler = nil } else { said.append(contentsOf: data) }
         }
         try FileManager.default.createDirectory(at: stateFolder, withIntermediateDirectories: true)
         try process.run()
-        mock = process
         let giveUp = Date().addingTimeInterval(10)
-        while port == 0, Date() < giveUp {
-            port = said.since(0).compactMap { $0.components(separatedBy: "listening on ").last.flatMap { Int($0) } }.first ?? 0
+        var port = 0
+        while port == 0, process.isRunning, Date() < giveUp {
+            port = said.all.compactMap { $0.components(separatedBy: "listening on ").last.flatMap { Int($0) } }.first ?? 0
             Thread.sleep(forTimeInterval: 0.05)
         }
-        guard port != 0 else { throw MockDidNotStart() }
+        guard port != 0 else {
+            let exitStatus = process.isRunning ? nil : process.terminationStatus
+            process.terminate()
+            throw MockDidNotStart(node: process.executableURL?.path ?? "", exitStatus: exitStatus)
+        }
+        return Mock(process: process, port: port, said: said)
     }
 
-    private struct MockDidNotStart: Error {}
+    private struct MockDidNotStart: LocalizedError {
+        let node: String
+        /// nil when node was still running, its port not named, as the start gave up.
+        let exitStatus: Int32?
+        var errorDescription: String? {
+            let end = exitStatus.map { "exited with status \($0)" } ?? "named no port in 10 s"
+            return "the mock did not start: \(node) \(end)"
+        }
+    }
 
     private struct NodeMissing: LocalizedError {
         let path: String

@@ -209,6 +209,11 @@ const server = http.createServer((request, response) => {
   }
   if (request.method === "GET" && pathname === "/timecard/") return serveTimecard(response);
   if (pathname === "/admin" || pathname.startsWith("/admin/")) return admin.handle(request, response, server.address().port);
+  // A test's fence: its line, logged above as every request's, comes after every line logged before it.
+  if (request.method === "GET" && pathname.startsWith("/__fence/")) {
+    response.writeHead(200, { "Content-Type": "text/plain", ...NO_CACHE });
+    return response.end("fence");
+  }
   response.writeHead(404);
   response.end();
 });
