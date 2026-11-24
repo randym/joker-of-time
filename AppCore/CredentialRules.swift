@@ -64,21 +64,29 @@ public struct CredentialRules: Sendable {
     public func applySettingsClose(login: String, typedPassword: String, loginFromRead: Bool) -> SettingsChange {
         let login = login.trimmingCharacters(in: .whitespaces)
         let before = read()
-        switch Self.change(from: before, login: login, typedPassword: typedPassword, loginFromRead: loginFromRead) {
-        case nil:
+        guard let change = Self.change(
+            from: before, login: login, typedPassword: typedPassword, loginFromRead: loginFromRead
+        ) else {
             let canSync = before.credentials.map(Self.canSignIn) ?? false
             return SettingsChange(read: before.keychainRead, changed: false, canSync: canSync)
+        }
+        do throws(CredentialStorageFailure) {
+            return try apply(change, over: before)
+        } catch {
+            return SettingsChange(read: .failed(message: error.message), changed: false, canSync: false)
+        }
+    }
+
+    /// Makes the save or the clear; one the storage refuses throws its failure, which the close reports.
+    private func apply(_ change: Change, over before: CredentialsRead) throws(CredentialStorageFailure) -> SettingsChange {
+        switch change {
         case .clear:
-            storage.remove()
+            try storage.remove()
             return SettingsChange(read: .noneStored, changed: true, canSync: false)
         case .save(let login, let password):
             let browserID = before.credentials?.browserID ?? UUID().uuidString
             let saved = HelperCredentials(login: login, password: password, browserID: browserID)
-            do throws(CredentialStorageFailure) {
-                try storage.write(saved)
-            } catch {
-                return SettingsChange(read: .failed(message: error.message), changed: false, canSync: false)
-            }
+            try storage.write(saved)
             return SettingsChange(read: .stored(login: login), changed: true, canSync: Self.canSignIn(saved))
         }
     }

@@ -50,6 +50,21 @@ final class SettingsCloseTests: XCTestCase {
         XCTAssertNil(storage.item)
     }
 
+    /// A clear the storage refuses is its failure, and the item stays. Reported cleared, the app would say nothing is
+    /// stored and stop the queue, and the next launch would sign in with what still is.
+    func testARefusedClearIsAFailureAndKeepsTheItem() {
+        let clearable = CredentialItem(login: "employee-1", password: "", browserID: "browser-1")
+        let storage = InMemoryCredentialStorage(item: clearable)
+        storage.refuseRemovals()
+        let change = CredentialRules(storage: storage).applySettingsClose(login: "", typedPassword: "", loginFromRead: true)
+
+        XCTAssertEqual(
+            change,
+            SettingsChange(read: .failed(message: InMemoryCredentialStorage.removalRefused.message), changed: false, canSync: false)
+        )
+        XCTAssertEqual(storage.item, clearable)
+    }
+
     /// Over an item that couldn't be read, only a typed password saves. A close with the fields empty, or with the login
     /// an earlier read showed, changes nothing and the read stays the failure: 1.1.0 deleted the item, or saved the
     /// login with an empty password over it.

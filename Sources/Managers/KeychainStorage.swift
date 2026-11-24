@@ -71,8 +71,18 @@ struct KeychainStorage: CredentialStorage {
         }
     }
 
-    func remove() {
-        deleteItem()
+    /// Gone only when the delete is taken and a read after it finds nothing, as 1.1.0 read back: an item still there is
+    /// signed in with again at the next launch.
+    func remove() throws(CredentialStorageFailure) {
+        let status = SecItemDelete(itemQuery as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            AppLogger.error("Credentials: Keychain delete failed (status=\(status))")
+            throw CredentialStorageFailure(message: L10n.string("credentials.error.save_failed"))
+        }
+        guard try read() == nil else {
+            AppLogger.error("Credentials: Keychain item still there after its delete")
+            throw CredentialStorageFailure(message: L10n.string("credentials.error.save_failed"))
+        }
         AppLogger.info("Credentials: cleared")
     }
 

@@ -10,8 +10,8 @@ public protocol CredentialStorage: Sendable {
     func write(_ credentials: HelperCredentials) throws(CredentialStorageFailure)
     /// Gives the stored item this browser id.
     func writeBrowserID(_ browserID: String) throws(CredentialStorageFailure)
-    /// Removes the item, its browser id with it.
-    func remove()
+    /// Removes the item, its browser id with it, and throws unless it is gone.
+    func remove() throws(CredentialStorageFailure)
 }
 
 /// The stored item as read.

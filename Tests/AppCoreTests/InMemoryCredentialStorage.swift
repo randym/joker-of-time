@@ -2,15 +2,18 @@ import Foundation
 @testable import AppCore
 import HelperClient
 
-/// A storage holding its one item in memory, as the keychain holds it, which refuses its reads or its writes when told.
+/// A storage holding its one item in memory, as the keychain holds it, which refuses its reads, its writes or its
+/// removals when told.
 final class InMemoryCredentialStorage: CredentialStorage, @unchecked Sendable {
     static let readRefused = CredentialStorageFailure(message: "the keychain refused the read")
     static let writeRefused = CredentialStorageFailure(message: "the keychain refused the write")
+    static let removalRefused = CredentialStorageFailure(message: "the keychain refused the delete")
 
     private let lock = NSLock()
     private var heldItem: CredentialItem?
     private var refusingReads = false
     private var refusingWrites = false
+    private var refusingRemovals = false
 
     init(item: CredentialItem? = nil) {
         heldItem = item
@@ -35,6 +38,12 @@ final class InMemoryCredentialStorage: CredentialStorage, @unchecked Sendable {
         refusingWrites = true
     }
 
+    func refuseRemovals() {
+        lock.lock()
+        defer { lock.unlock() }
+        refusingRemovals = true
+    }
+
     func read() throws(CredentialStorageFailure) -> CredentialItem? {
         lock.lock()
         defer { lock.unlock() }
@@ -56,9 +65,10 @@ final class InMemoryCredentialStorage: CredentialStorage, @unchecked Sendable {
         heldItem = heldItem.map { CredentialItem(login: $0.login, password: $0.password, browserID: browserID) }
     }
 
-    func remove() {
+    func remove() throws(CredentialStorageFailure) {
         lock.lock()
         defer { lock.unlock() }
+        if refusingRemovals { throw Self.removalRefused }
         heldItem = nil
     }
 }
