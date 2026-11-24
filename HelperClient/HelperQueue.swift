@@ -28,7 +28,7 @@ public final class HelperQueue<Caller>: @unchecked Sendable {
     private let makeDriver: () -> SiteDriver
     private let credentials: () -> HelperCredentials?
     private let timings: HelperTimings
-    private let log: (HelperLogLevel, String) -> Void
+    private let log: @Sendable (HelperLogLevel, String) -> Void
     private let onEvent: (HelperEvent) -> Void
 
     private var waiting: [Turn] = []
@@ -53,7 +53,7 @@ public final class HelperQueue<Caller>: @unchecked Sendable {
         makeDriver: @escaping () -> SiteDriver,
         credentials: @escaping () -> HelperCredentials?,
         timings: HelperTimings,
-        log: @escaping (HelperLogLevel, String) -> Void,
+        log: @escaping @Sendable (HelperLogLevel, String) -> Void,
         onEvent: @escaping (HelperEvent) -> Void
     ) {
         self.makeDriver = makeDriver
@@ -264,7 +264,7 @@ extension HelperQueue {
     public convenience init(
         site: SiteAddresses,
         credentials: @escaping () -> HelperCredentials?,
-        log: @escaping (HelperLogLevel, String) -> Void,
+        log: @escaping @Sendable (HelperLogLevel, String) -> Void,
         onEvent: @escaping (HelperEvent) -> Void
     ) {
         self.init(site: site, timings: .http, credentials: credentials, log: log, onEvent: onEvent)
@@ -274,7 +274,7 @@ extension HelperQueue {
         site: SiteAddresses,
         timings: HelperTimings,
         credentials: @escaping () -> HelperCredentials?,
-        log: @escaping (HelperLogLevel, String) -> Void,
+        log: @escaping @Sendable (HelperLogLevel, String) -> Void,
         onEvent: @escaping (HelperEvent) -> Void
     ) {
         self.init(

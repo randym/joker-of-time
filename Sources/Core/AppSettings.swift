@@ -33,8 +33,25 @@ final class AppSettings: ObservableObject {
 
     @Published var workdayHours: Double
     @Published var runOnLogin: Bool
-    /// Minimum log level to emit. Default: none in production, verbose in local.
-    @Published var logLevel: LogLevel
+    /// Minimum log level to emit. Default: none in production, verbose in local. AppLogger reads it from any thread, so
+    /// it is held under a lock; Settings sets it on main.
+    var logLevel: LogLevel {
+        get {
+            logLevelLock.lock()
+            defer { logLevelLock.unlock() }
+            return storedLogLevel
+        }
+        set {
+            objectWillChange.send()
+            logLevelLock.lock()
+            storedLogLevel = newValue
+            logLevelLock.unlock()
+        }
+    }
+
+    private let logLevelLock = NSLock()
+    /// Read and written under logLevelLock only.
+    private var storedLogLevel: LogLevel
 
     private static let defaultsKeyProduction = "JokerOfTimeSettings"
     private static let defaultsKeyDev = "JokerOfTimeSettings.Dev"
@@ -52,13 +69,13 @@ final class AppSettings: ObservableObject {
         workdayHours = prodStored?["workdayHours"] as? Double ?? Self.defaultWorkdayHours
         runOnLogin = prodStored?["runOnLogin"] as? Bool ?? Self.defaultRunOnLogin
         
-        logLevel = Self.defaultLogLevelProd
+        storedLogLevel = Self.defaultLogLevelProd
         
         guard AppEnvironment.isLocal else { return }
         
         let devStored = defaults.dictionary(forKey: Self.defaultsKeyDev)
 
-        logLevel = (devStored?["logLevel"] as? String).flatMap(LogLevel.init) ?? logLevel
+        storedLogLevel = (devStored?["logLevel"] as? String).flatMap(LogLevel.init) ?? storedLogLevel
     }
 
     func save() {

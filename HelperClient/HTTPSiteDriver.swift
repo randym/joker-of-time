@@ -7,12 +7,12 @@ final class HTTPSiteDriver: SiteDriver {
     private let site: SiteAddresses
     private let bound: TimeInterval
     private let gateway: RecorderGateway
-    private let log: (HelperLogLevel, String) -> Void
+    private let log: @Sendable (HelperLogLevel, String) -> Void
 
     /// - Parameters:
     ///   - bound: each request's longest run.
     ///   - log: the queue's, called from this driver's Task.
-    init(site: SiteAddresses, bound: TimeInterval, log: @escaping (HelperLogLevel, String) -> Void) {
+    init(site: SiteAddresses, bound: TimeInterval, log: @escaping @Sendable (HelperLogLevel, String) -> Void) {
         self.site = site
         self.bound = bound
         self.log = log

@@ -20,7 +20,7 @@ final class AutomationController: NSObject {
         queue = HelperQueue(
             site: .bundled,
             credentials: { @Sendable in CredentialStore.shared.read().credentials },
-            log: AutomationController.log,
+            log: { AutomationController.log($0, $1) },
             onEvent: { SessionManager.shared.queueReported($0) }
         )
         super.init()
@@ -116,7 +116,8 @@ final class AutomationController: NSObject {
         ask(retry.command, retriesSoFar: retry.retriesSoFar)
     }
 
-    private static func log(_ level: HelperLogLevel, _ message: String) {
+    /// The queue's lines, logged from its own thread and the driver's.
+    nonisolated private static func log(_ level: HelperLogLevel, _ message: String) {
         switch level {
         case .error: AppLogger.error("Queue: \(message)")
         case .info: AppLogger.info("Queue: \(message)")
