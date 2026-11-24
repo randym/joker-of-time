@@ -63,17 +63,17 @@ final class AdminTimecard {
         // The form back after our own post is a refusal, whatever it says: one missed would post the password again
         // at every sync, and the form locks the account after failures.
         case .signInForm: throw SiteFailure.signInRefused
-        case .sessionExpired: throw SiteFailure.signedOut
+        case .sessionExpired: throw SiteFailure.sessionEndedAfterSignIn
         case .timecard, .other: guard signedIn.timecardLink != nil else { throw SiteFailure.unexpectedAnswer }
         }
     }
 
-    /// A page where the timecard is expected: its rows. The sign-in form or the session-expired page there is the
-    /// session's end.
+    /// A page where the timecard is expected, after the sign-in post: its rows. The sign-in form or the session-expired
+    /// page there is the session's end.
     private static func rows(on page: AdminPage) throws -> [TimecardRow] {
         switch page.kind {
         case .timecard(let rows): return rows
-        case .signInForm, .sessionExpired: throw SiteFailure.signedOut
+        case .signInForm, .sessionExpired: throw SiteFailure.sessionEndedAfterSignIn
         case .other: throw SiteFailure.unexpectedAnswer
         }
     }

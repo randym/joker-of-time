@@ -98,13 +98,12 @@ final class DriverTests: RemoteEmulatorTestCase {
         XCTAssertEqual(answer, .failed(.punchUnconfirmed, nil))
     }
 
-    /// Each signed-out shape (requirement 15): the session-expired page, in the English the driver asks for, and the
-    /// sign-in form served back for the timecard are a sign-in asked; the admin form refusing the credentials is a
-    /// refusal, after one post of the password.
+    /// Each signed-out shape before the command's own sign-in post (requirement 15): the session-expired page at the
+    /// admin address, in the English the driver asks for, is a sign-in asked; the admin form refusing the credentials is
+    /// a refusal, after one post of the password.
     func testEachSignedOutShape() async throws {
         let shapes: [(String, HelperErrorCode)] = [
-            ("admin-page-expired", .authenticationRequired), ("admin-form-served-back", .authenticationRequired),
-            ("admin-sign-in-refused", .invalidCredentials),
+            ("admin-door-expired", .authenticationRequired), ("admin-sign-in-refused", .invalidCredentials),
         ]
         for (fault, code) in shapes {
             try mockState("fault", fault)
@@ -115,6 +114,23 @@ final class DriverTests: RemoteEmulatorTestCase {
             XCTAssertEqual(answer, .failed(code, nil), fault)
         }
         XCTAssertEqual(mockSaid("admin sign-in refused"), 1, "the password posted to the refusing form once")
+    }
+
+    /// The admin side signed out after the command's own sign-in post (its session-expired page, or its sign-in form,
+    /// where the timecard is expected) ends the command unknown, and the recorder's session stays: a sign-in asked would
+    /// sign in again and send the command again, the password posted to the admin form a second time in it, and the
+    /// form locks an account after failures.
+    func testAnAdminPageSignedOutAfterTheSignInPostEndsTheCommandUnknown() throws {
+        let queue = HelperQueue<String>(site: site, credentials: { Self.credentials }, log: { _, _ in }, onEvent: { _ in })
+        defer { queue.stop() }
+        guard case .success? = outcome(of: .sync, on: queue) else { return XCTFail("the first sync") }
+        for fault in ["admin-page-expired", "admin-form-served-back"] {
+            try mockState("fault", fault)
+            XCTAssertEqual(outcome(of: .sync, on: queue), .failed(.unknown, nil), fault)
+        }
+
+        XCTAssertEqual(mockSaid("admin sign-in accepted"), 3, "the admin form posted once a command")
+        XCTAssertEqual(mockSaid("gateway sign-in"), 1, "the recorder's sign-in kept")
     }
 
     /// Each HTTP failure's code (requirement 16): no connection, a request past its bound, and a 404.

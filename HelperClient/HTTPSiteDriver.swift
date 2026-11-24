@@ -44,6 +44,9 @@ final class HTTPSiteDriver: SiteDriver {
         case .notFound: return .notFound
         case .serverError: return .serverError
         case .signedOut: return .authenticationRequired
+        // Not a sign-in asked: that would sign in again and send the command again, and the password would reach the
+        // admin form a second time in it. Each command opens its admin session afresh, so the next one tries again.
+        case .sessionEndedAfterSignIn: return .unknown
         case .signInRefused: return .invalidCredentials
         case .noRowForToday: return .unreadableTimecard
         case .twoStepAsked, .unsupportedRecorder, .insecureURL, .unexpectedAnswer: return .unknown

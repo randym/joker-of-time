@@ -46,6 +46,7 @@ const FAULTS = [
   "timecard-other-dialog",
   "admin-redirect-foreign",
   "admin-form-action-foreign",
+  "admin-door-expired",
   "admin-sign-in-refused",
   "admin-page-expired",
   "admin-form-served-back",

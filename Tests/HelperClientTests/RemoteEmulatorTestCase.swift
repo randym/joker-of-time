@@ -81,6 +81,18 @@ class RemoteEmulatorTestCase: XCTestCase {
         }
     }
 
+    /// The command's outcome, run on the queue and waited for.
+    func outcome(of command: HelperCommand, on queue: HelperQueue<String>) -> HelperOutcome? {
+        let answered = expectation(description: "\(command.rawValue) answered")
+        var heard: HelperOutcome?
+        queue.run(command, for: command.rawValue) { outcome, _ in
+            heard = outcome
+            answered.fulfill()
+        }
+        wait(for: [answered], timeout: 30)
+        return heard
+    }
+
     /// A driver for the mock, each request bounded as given, and what it logged.
     func driver(bound: TimeInterval = 5) -> (HTTPSiteDriver, Lines) {
         let logged = Lines()

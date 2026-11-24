@@ -119,6 +119,10 @@ function openAdmin(request, response, url, port) {
     log("sign-in form");
     return serveSignInForm(response, port);
   }
+  if (state.read("fault").fault === "admin-door-expired") {
+    log("session expired at the address");
+    return serveExpired(request, response);
+  }
   log("sent on to the login host");
   response.writeHead(302, { Location: loginAddress(port, "admin-redirect-foreign"), "Cache-Control": "no-store" });
   response.end();

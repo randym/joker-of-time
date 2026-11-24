@@ -13,8 +13,11 @@ enum SiteFailure: Error, Equatable, CustomStringConvertible {
     /// Any other status of 400 or more, or the site's own answer that it is failing.
     case serverError
     /// The site asked for a sign-in: the recorder refused its stored sign-in, or the admin side served its session-expired
-    /// page or its sign-in form again.
+    /// page at its own address, before the command's sign-in.
     case signedOut
+    /// The admin side ended its session after the command's own sign-in post: its session-expired page in answer to the
+    /// post, or that page or its sign-in form where a page after it was expected.
+    case sessionEndedAfterSignIn
     /// The site refused the account's credentials.
     case signInRefused
     /// The sign-in asked for a two-step code, which the app can't give.
@@ -36,6 +39,7 @@ enum SiteFailure: Error, Equatable, CustomStringConvertible {
         case .notFound: return "not found (404 or 410)"
         case .serverError: return "the site is failing"
         case .signedOut: return "the site asked for a sign-in"
+        case .sessionEndedAfterSignIn: return "the admin side ended its session after the sign-in"
         case .signInRefused: return "the credentials were refused"
         case .twoStepAsked: return "the sign-in asked for a two-step code"
         case .unsupportedRecorder: return "the recorder asks of a punch what the app can't give"
