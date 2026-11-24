@@ -9,24 +9,45 @@ final class StopTests: FakeHelperTestCase {
     /// exits, the next command would wait out its browser's close.
     func testStopCancelsWaitingCommandsAndTheNextGoesToANewHelper() throws {
         let clockedIn = timecard(in: "09:00", out: nil)
-        try startQueue(plan: ["delay 0.5 " + ok(clockedIn), ok(clockedIn)])
+        // The stopped fake holds on after its input ends until it is released, and the queue's own end of it is far
+        // off, so the sync after the stop can only be answered by a new helper while the old one is still there.
+        var timings = HelperTimings.quick
+        timings.shutdown = 30
+        try startQueue(plan: ["hold delay 0.5 " + ok(clockedIn), ok(clockedIn)], timings: timings)
         let clockIn = ask(.clockIn)
         let clockOut = ask(.clockOut)
         let sync = ask(.sync)
         queue.stop()
         let afterStop = ask(.sync, as: "sync after the stop")
         wait(for: [clockIn, clockOut, sync, afterStop], timeout: 5)
+        releaseHeldHelpers()
 
         XCTAssertEqual(outcomeOrder, ["clock-out", "sync", "clock-in", "sync after the stop"])
         XCTAssertEqual(outcome("clock-out"), .cancelled)
         XCTAssertEqual(outcome("sync"), .cancelled)
         XCTAssertEqual(outcome("clock-in"), .success(clockedIn))
         XCTAssertEqual(outcome("sync after the stop"), .success(clockedIn))
+        XCTAssertEqual(Set(pidsRead()).count, 2)
+    }
+
+    /// A stopped helper that doesn't exit is ended once it has nothing left to answer and the shutdown bound has
+    /// passed: from the stop when it was idle, from its last answer when a request was in flight. Left alone, a helper
+    /// stuck closing its browser stays for the app's life beside each fresh one.
+    func testAStoppedHelperThatDoesNotExitIsEndedOnceItHasNothingLeftToAnswer() throws {
+        // Each fake holds on for 10 s by itself; the shutdown bound is 1 s.
+        try startQueue(plan: ["hold " + ok(), "hold delay 1.5 " + ok()])
+        let idle = ask(.sync, as: "stopped while idle")
+        wait(for: [idle], timeout: 5)
+        queue.stop()
+        let inFlight = ask(.sync, as: "stopped in flight")
+        queue.stop()
+        wait(for: [inFlight], timeout: 5)
+
+        // Ended before its answer, it would be state unknown.
+        XCTAssertEqual(outcome("stopped in flight"), .success(nil))
         let pids = pidsRead()
         XCTAssertEqual(Set(pids).count, 2)
-        if let stopped = pids.first {
-            XCTAssertEqual(kill(stopped, 0), 0, "the stopped helper had exited before the next command was sent")
-        }
+        XCTAssertTrue(waitUntil(seconds: 5) { pids.allSatisfy { kill($0, 0) != 0 } }, "a stopped helper is still running")
     }
 
     /// A stop while the credentials load, between a sign-in's steps: the command is cancelled, and nothing more is

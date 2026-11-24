@@ -26,7 +26,8 @@ final class HangTests: FakeHelperTestCase {
     /// settles on its exit, before the child lets go. Settled on the output's end, the queue would wait on whatever
     /// the helper left behind.
     func testAHelperIgnoringTerminateIsKilledAndTheTurnSettlesOnItsExit() throws {
-        try startQueue(plan: ["hang-past-terminate"], timings: HelperTimings(authenticate: 1, sync: 1, clock: 1, killGrace: 1))
+        let deadlinesOfOneSecond = HelperTimings(authenticate: 1, sync: 1, clock: 1, browserClose: 1, shutdown: 1)
+        try startQueue(plan: ["hang-past-terminate"], timings: deadlinesOfOneSecond)
         let sync = ask(.sync)
         // The deadline and the grace end at about 2 s; the child holds stdout for 5.
         wait(for: [sync], timeout: 4)

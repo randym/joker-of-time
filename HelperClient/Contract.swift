@@ -144,24 +144,35 @@ struct HelperResponse: Equatable {
     }
 }
 
-/// The hang guard's deadline for each request, and how long a helper being ended gets to exit before it is killed.
+/// The hang guard's deadline for each request, and the waits around a helper's end.
 public struct HelperTimings {
     public var authenticate: TimeInterval
     public var sync: TimeInterval
     public var clock: TimeInterval
-    public var killGrace: TimeInterval
+    /// How long a helper being ended gets to exit before it is killed, and how long one that exited by itself gets for
+    /// its output to end.
+    public var browserClose: TimeInterval
+    /// How long a stopped helper with nothing left to answer gets to exit by itself before it is ended.
+    public var shutdown: TimeInterval
 
-    public init(authenticate: TimeInterval, sync: TimeInterval, clock: TimeInterval, killGrace: TimeInterval) {
+    public init(
+        authenticate: TimeInterval, sync: TimeInterval, clock: TimeInterval, browserClose: TimeInterval,
+        shutdown: TimeInterval
+    ) {
         self.authenticate = authenticate
         self.sync = sync
         self.clock = clock
-        self.killGrace = killGrace
+        self.browserClose = browserClose
+        self.shutdown = shutdown
     }
 
     /// Each command's longest run in the helper's contract plus 60 s (src/contract.ts, its Time paragraph:
-    /// authenticate 2 min 45 s, sync 3 min 30 s, clock-in and clock-out 7 min 15 s), and its browserClose bound, 10 s,
-    /// for a helper being ended to exit.
-    public static let contract = HelperTimings(authenticate: 165 + 60, sync: 210 + 60, clock: 435 + 60, killGrace: 10)
+    /// authenticate 2 min 45 s, sync 3 min 30 s, clock-in and clock-out 7 min 15 s); its browserClose bound, 10 s; and
+    /// its shutdown, which waits at most browserClose for the browser to close and then exits (src/browser.ts
+    /// closeBrowser, src/daemon.ts shutDown), plus 5 s.
+    public static let contract = HelperTimings(
+        authenticate: 165 + 60, sync: 210 + 60, clock: 435 + 60, browserClose: 10, shutdown: 10 + 5
+    )
 
     func deadline(for name: HelperRequestName) -> TimeInterval {
         switch name {

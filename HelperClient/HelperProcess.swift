@@ -16,6 +16,8 @@ final class HelperProcess {
     private var errorLines = LineBuffer()
     /// Set once the queue decides to end it: what it writes is no longer read as an answer.
     private(set) var isEnding = false
+    /// Set once its stdin is closed: it gets no further request.
+    private(set) var inputClosed = false
 
     init(
         events: DispatchQueue,
@@ -70,6 +72,7 @@ final class HelperProcess {
     /// Closes its stdin: the helper answers the request in flight, closes its browser and exits (src/contract.ts).
     func closeInput() {
         dispatchPrecondition(condition: .onQueue(events))
+        inputClosed = true
         do {
             try input.fileHandleForWriting.close()
         } catch {

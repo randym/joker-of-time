@@ -116,6 +116,7 @@ public final class HelperQueue {
             log(.info, "stopping the helper (pid \(stopped.pid)): its input is closed")
             stopped.closeInput()
             helper = nil
+            if inFlight?.helper !== stopped { endUnlessItExits(stopped) }
         }
         if var current = turn {
             let next = current.stop()
@@ -229,6 +230,8 @@ public final class HelperQueue {
         request.deadline.cancel()
         inFlight = nil
         log(.info, "\(request.id): \(describe(response.answer))")
+        // A stopped helper's last answer: it gets no further request.
+        if source.inputClosed { endUnlessItExits(source) }
         // Any answer to a sync pays a sync owed: the helper reads the timecard itself before any click.
         if request.name == .sync { syncOwed = false }
         guard var current = turn else { return }
@@ -268,9 +271,20 @@ public final class HelperQueue {
     private func endHelper(_ ending: HelperProcess) -> [() -> Void] {
         dispatchPrecondition(condition: .onQueue(queue))
         if helper === ending { helper = nil }
-        ending.end(killAfter: timings.killGrace)
+        ending.end(killAfter: timings.browserClose)
         guard !ending.isRunning, let request = inFlight, request.helper === ending else { return [] }
         return settleHelperEnded()
+    }
+
+    /// A stopped helper with nothing left to answer closes its browser and exits by itself, in a time the contract
+    /// bounds; one still running after that is ended.
+    private func endUnlessItExits(_ stopped: HelperProcess) {
+        dispatchPrecondition(condition: .onQueue(queue))
+        queue.asyncAfter(deadline: .now() + timings.shutdown) { [weak self, weak stopped] in
+            guard let self = self, let stopped = stopped, stopped.isRunning else { return }
+            self.log(.error, "the stopped helper (pid \(stopped.pid)) did not exit in \(self.timings.shutdown) s, so it is ended")
+            stopped.end(killAfter: self.timings.browserClose)
+        }
     }
 
     private func settleHelperEnded() -> [() -> Void] {

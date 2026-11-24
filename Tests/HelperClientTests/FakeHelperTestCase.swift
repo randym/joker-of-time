@@ -25,6 +25,7 @@ class FakeHelperTestCase: XCTestCase {
 
     override func tearDown() {
         queue?.stop()
+        releaseHeldHelpers()
         // The queue's log is the one account of what the helper and the queue did.
         if let run = testRun, run.totalFailureCount > 0 {
             print("The queue's log, the plan at \(plan?.path ?? "none"):\n" + logs.joined(separator: "\n"))
@@ -130,6 +131,22 @@ class FakeHelperTestCase: XCTestCase {
         wait(for: [nothing], timeout: seconds)
     }
 
+    /// Serves main until the condition holds, checking every 50 ms for at most the seconds given; whether it held.
+    func waitUntil(seconds: TimeInterval, _ condition: () -> Bool) -> Bool {
+        let giveUp = Date().addingTimeInterval(seconds)
+        while !condition() {
+            guard Date() < giveUp else { return false }
+            letRun(for: 0.05)
+        }
+        return true
+    }
+
+    /// Lets every fake that holds on after its input ends (the plan's hold step) exit.
+    func releaseHeldHelpers() {
+        guard let plan = plan else { return }
+        FileManager.default.createFile(atPath: plan.appendingPathExtension("release").path, contents: nil)
+    }
+
     /// Today's row with these times, read when syncedAt says.
     func timecard(in clockedIn: String?, out clockedOut: String?, syncedAt: String = "2026-11-24T09:00:00.000Z") -> Timecard {
         Timecard(date: "2026-11-24", isWorkingDay: true, clockedInAt: clockedIn, clockedOutAt: clockedOut, syncedAt: syncedAt)
@@ -174,6 +191,6 @@ class FakeHelperTestCase: XCTestCase {
 }
 
 extension HelperTimings {
-    /// Deadlines of seconds, not minutes, and the kill's grace.
-    static let quick = HelperTimings(authenticate: 3, sync: 3, clock: 3, killGrace: 1)
+    /// Deadlines and waits of seconds, not minutes.
+    static let quick = HelperTimings(authenticate: 3, sync: 3, clock: 3, browserClose: 1, shutdown: 1)
 }
