@@ -31,6 +31,15 @@ final class StopWorkTests: XCTestCase {
         XCTAssertEqual(end(&prompting, .stopWork, .success(clockedIn)), .late)
     }
 
+    func testOnlyTheStopWorkSyncsReadPromptsBeforeThePlannedEnd() {
+        let noon = Timecards.at(24, 12, 0)
+        var stopWork = StopWorkPrompting()
+        _ = stopWork.promptDue()
+        XCTAssertEqual(end(&stopWork, .stopWork, .success(clockedIn), at: noon), .early)
+        var background = StopWorkPrompting()
+        XCTAssertNil(end(&background, .wake, .success(clockedIn), at: noon))
+    }
+
     func testAFailedOrCancelledStopWorkSyncFreesTheNextDue() {
         for outcome in [HelperOutcome.failed(.timeout, nil), .cancelled] {
             var prompting = StopWorkPrompting()
