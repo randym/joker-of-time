@@ -1,7 +1,7 @@
 import XCTest
 @testable import AppCore
 
-/// The checks stop at the first failure (requirement 4). Run on, as 1.1.0's did, a later check's failure decides the
+/// The checks stop at the first failure. Run on, as 1.1.0's did, a later check's failure decides the
 /// prompt, and the keychain is read, perhaps behind a keychain prompt, for a command that can't run.
 final class ChecksTests: XCTestCase {
     func testTheChecksStopAtTheFirstFailure() {

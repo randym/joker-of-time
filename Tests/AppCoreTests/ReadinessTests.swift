@@ -1,7 +1,7 @@
 import XCTest
 @testable import AppCore
 
-/// What a not-ready state disables (requirement 7). Sync disabled while the site is down, as 1.1.0 had it, leaves the
+/// What a not-ready state disables. Sync disabled while the site is down, as 1.1.0 had it, leaves the
 /// user no way to clear it short of a wake, the network's return or closing Settings.
 final class ReadinessTests: XCTestCase {
     func testSyncStaysEnabledWheneverRunningItCouldClearTheState() {

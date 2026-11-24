@@ -1,7 +1,7 @@
 import XCTest
 @testable import HelperClient
 
-/// The unconfirmed-punch rule (requirement 8): after punch_unconfirmed a sync comes next, the punch is never sent
+/// The unconfirmed-punch rule: after punch_unconfirmed a sync comes next, the punch is never sent
 /// again, and that sync's answer decides what the punch's caller hears.
 final class PunchTests: FakeDriverTestCase {
     /// The sync goes before a command already waiting, and the punch is not sent again. Sent again, a punch that had

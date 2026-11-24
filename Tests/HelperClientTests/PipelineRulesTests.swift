@@ -1,7 +1,7 @@
 import XCTest
 @testable import HelperClient
 
-/// The pipeline's own rules (requirements 4 and 9): what each failure is answered as, the refusals before a punch,
+/// The pipeline's own rules: what each failure is answered as, the refusals before a punch,
 /// and the confirmation after it.
 final class PipelineRulesTests: XCTestCase {
     /// Each failure's code, and after the punch was sent every failure is punch_unconfirmed. A failure after the send
@@ -26,7 +26,7 @@ final class PipelineRulesTests: XCTestCase {
     }
 
     /// A punch whose send failed may have landed, punch_unconfirmed, unless its request provably never left,
-    /// site_unreachable with nothing punched (requirement 9). Read the one way, a punch that landed is sent again; the
+    /// site_unreachable with nothing punched. Read the one way, a punch that landed is sent again; the
     /// other, one that never left is shown as perhaps landed.
     func testAPunchMayHaveLeftUnlessItsRequestNeverLeft() {
         func code(afterThePunchsSendFailedWith failure: SiteFailure) -> HelperErrorCode {
@@ -38,7 +38,7 @@ final class PipelineRulesTests: XCTestCase {
         }
     }
 
-    /// A transport error never left only when it proves the request wasn't sent, as requirement 9 names them: no host,
+    /// A transport error never left only when it proves the request wasn't sent: no host,
     /// no connection, offline, a TLS failure. One raised after the bytes may have left (a connection lost, a bad answer,
     /// a cancel, a timeout) is not among them: sorted as never left, a punch that landed reads as nothing punched.
     func testATransportErrorNeverLeftOnlyWhenItProvesTheRequestWasNotSent() {

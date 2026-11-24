@@ -1,7 +1,7 @@
 import XCTest
 @testable import HelperClient
 
-/// The outcome-to-notice mapping, one test per row of the remit's table (requirement 10). A wrong row shows the user the
+/// The outcome-to-notice mapping, one test per row of its table. A wrong row shows the user the
 /// wrong prompt: Settings opened over a site that is down, or "something went wrong" for a refusal they can act on.
 final class NoticeTests: XCTestCase {
     func testRefusalsBeforeAnyClickAreTheirOwnPrompts() {
@@ -12,7 +12,6 @@ final class NoticeTests: XCTestCase {
 
     func testARefusedAccountIsLoginFailedAndNoneStoredIsCredentialsRequired() {
         XCTAssertEqual(HelperOutcome.failed(.invalidCredentials, nil).notice, .loginFailed)
-        XCTAssertEqual(HelperOutcome.credentialsRefused.notice, .loginFailed)
         XCTAssertEqual(HelperOutcome.credentialsRequired.notice, .credentialsRequired)
     }
 

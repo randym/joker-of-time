@@ -1,7 +1,7 @@
 import XCTest
 @testable import HelperClient
 
-/// The deadline (requirement 2's hang guard): a request not answered in time discards its driver, its command's state
+/// The deadline: a request not answered in time discards its driver, its command's state
 /// is unknown, and a sync comes before the next command.
 final class HangTests: FakeDriverTestCase {
     /// Past the deadline, the driver is discarded and the command's state is unknown; the command waiting behind it is

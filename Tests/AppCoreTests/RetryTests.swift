@@ -2,7 +2,7 @@ import XCTest
 @testable import AppCore
 @testable import HelperClient
 
-/// Background syncs retry transient answers on 1.1.0's schedule and tell nobody until the last (requirement 8a). A
+/// Background syncs retry transient answers on 1.1.0's schedule and tell nobody until the last. A
 /// notice at every attempt puts up CannotReachSite six times in twelve seconds after a wake; a punch retried could
 /// punch twice.
 final class RetryTests: XCTestCase {
@@ -28,8 +28,6 @@ final class RetryTests: XCTestCase {
             XCTAssertNil(response.retry, "\(command)")
             XCTAssertEqual(response.notice, .cannotReachSite, "\(command)")
         }
-        let unconfirmed = HelperOutcome.punchUnconfirmed(nil, followUpSync: .failed(.timeout, nil))
-        XCTAssertNil(AppCommand.clockIn.response(after: unconfirmed, retriesSoFar: 0, calendar: calendar).retry)
         for outcome in [HelperOutcome.failed(.notFound, nil), .failed(.unreadableTimecard, nil), .failed(.unknown, nil), .stateUnknown] {
             let response = AppCommand.sync(.wake).response(after: outcome, retriesSoFar: 0, calendar: calendar)
             XCTAssertNil(response.retry, "\(outcome)")

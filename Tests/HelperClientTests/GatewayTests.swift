@@ -1,7 +1,7 @@
 import XCTest
 @testable import HelperClient
 
-/// The recorder's gateway as its own script speaks it (requirements 6, 7, 8 and 20), its answers and its punch made
+/// The recorder's gateway as its own script speaks it, its answers and its punch made
 /// without a send.
 final class GatewayTests: XCTestCase {
     private static let accountFields = """

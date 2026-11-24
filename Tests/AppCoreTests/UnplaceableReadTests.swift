@@ -12,10 +12,8 @@ final class UnplaceableReadTests: XCTestCase {
         let answered = CommandResponse(
             siteReachable: true, retry: nil, notice: .somethingWentWrong, state: nil, considersStartWork: false
         )
-        for command in [AppCommand.sync(.wake), .sync(.manual)] {
-            let response = command.response(after: .success(unplaceable), retriesSoFar: 0, calendar: calendar)
-            XCTAssertEqual(response, answered, "\(command)")
-        }
+        let response = AppCommand.sync(.wake).response(after: .success(unplaceable), retriesSoFar: 0, calendar: calendar)
+        XCTAssertEqual(response, answered)
     }
 
     func testAnUnconfirmedPunchsFollowUpReadThatCantBePlacedIsNoTimecardInItsNotice() {

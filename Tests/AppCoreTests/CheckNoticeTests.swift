@@ -1,7 +1,7 @@
 import XCTest
 @testable import AppCore
 
-/// A failed check is told unless nobody asked (the remit's Rulings, 1.1.0's prompts). Told after a wake or the
+/// A failed check is told unless nobody asked (1.1.0's prompts). Told after a wake or the
 /// network's return, it puts up a prompt nobody is waiting for; kept quiet after a command the user gave, the command
 /// does nothing and says nothing.
 final class CheckNoticeTests: XCTestCase {

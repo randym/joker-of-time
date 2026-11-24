@@ -1,7 +1,7 @@
 import XCTest
 @testable import AppCore
 
-/// Start Work is offered after a background sync, when not clocked in on a working day (the remit's Rulings, 1.1.0).
+/// Start Work is offered after a background sync, when not clocked in on a working day (1.1.0).
 /// Offered after the user's own Sync, it interrupts a user who only wanted to look; offered once clocked in or on a
 /// day off, it asks for a punch nobody owes.
 final class StartWorkTests: XCTestCase {

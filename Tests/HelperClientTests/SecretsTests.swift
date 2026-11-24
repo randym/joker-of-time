@@ -1,7 +1,7 @@
 import XCTest
 @testable import HelperClient
 
-/// Nothing secret is logged (requirement 17): the login, the password and the browser id cross code that logs.
+/// Nothing secret is logged: the login, the password and the browser id cross code that logs.
 final class SecretsTests: XCTestCase {
     /// Every printed form of the credentials, alone or inside a turn's step, holds none of the three: one interpolated
     /// into a log line would put the password in the log.

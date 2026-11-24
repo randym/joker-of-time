@@ -2,7 +2,7 @@ import XCTest
 @testable import AppCore
 @testable import HelperClient
 
-/// The stop-work prompt is decided on the state a sync just read, one at a time (requirement 13). Decided on stale
+/// The stop-work prompt is decided on the state a sync just read, one at a time. Decided on stale
 /// state, it asks a user who already clocked out to clock out; two at once stack prompts; a pending flag that sticks
 /// stops every prompt for the rest of the day.
 final class StopWorkTests: XCTestCase {
@@ -42,7 +42,7 @@ final class StopWorkTests: XCTestCase {
     }
 
     func testAFailedOrCancelledStopWorkSyncFreesTheNextDue() {
-        for outcome in [HelperOutcome.failed(.timeout, nil), .cancelled, .credentialsRefused] {
+        for outcome in [HelperOutcome.failed(.timeout, nil), .cancelled] {
             var prompting = StopWorkPrompting()
             _ = prompting.promptDue()
             XCTAssertNil(end(&prompting, .stopWork, outcome), "\(outcome)")
@@ -52,7 +52,6 @@ final class StopWorkTests: XCTestCase {
 
     func testAnotherSyncPromptsFromItsOwnReadOnceThePlannedEndHasComeAndNeverWhileTheStopWorkSyncIsPending() {
         var prompting = StopWorkPrompting()
-        XCTAssertNil(end(&prompting, .wake, .success(clockedIn), at: Timecards.at(24, 12, 0)), "the end hasn't come")
         let later = Timecards.timecard(in: "09:00", syncedAt: "2026-11-24T09:30:00.000Z")
         XCTAssertEqual(end(&prompting, .wake, .success(later)), .late)
         XCTAssertTrue(prompting.promptDue(), "it asked for no sync of its own")

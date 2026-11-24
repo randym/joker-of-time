@@ -1,7 +1,7 @@
 import XCTest
 @testable import AppCore
 
-/// An unconfirmed punch's notice carries its follow-up sync's timecard (requirement 3c). That is the latest read the
+/// An unconfirmed punch's notice carries its follow-up sync's timecard. That is the latest read the
 /// queue has; the punch's own, from just after the click, is older, and shown in its place it tells the user less.
 final class PunchUnconfirmedTests: XCTestCase {
     private let calendar = Timecards.tokyo

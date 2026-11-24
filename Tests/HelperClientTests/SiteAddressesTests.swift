@@ -1,7 +1,7 @@
 import XCTest
 @testable import HelperClient
 
-/// Where the site is, and the one rule for every address anything is sent to (requirements 11 and 18).
+/// Where the site is, and the one rule for every address anything is sent to.
 final class SiteAddressesTests: XCTestCase {
     /// Anything is sent only to the origin of an address configured, each https, or http to this machine while the
     /// whole site is on it, as the mock is. The password, the session and the punch cross every address: a link, a

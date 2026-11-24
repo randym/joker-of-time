@@ -1,7 +1,7 @@
 import XCTest
 @testable import HelperClient
 
-/// Which page the admin side served, told apart by the site's names (requirement 15's signed-out shapes among them),
+/// Which page the admin side served, told apart by the site's names,
 /// on made-up pages in the saved pages' structure.
 final class AdminPageTests: XCTestCase {
     static let link = "/admin/0123456789abcdef0123456789abcdef?page_id=/working/monthly_individual_working_list&amp;Ab3dE6gH=0123456789abcdef"
@@ -67,7 +67,7 @@ final class AdminPageTests: XCTestCase {
 
     /// The session-expired page is known by the class the site gives its body, its message in any language: the site
     /// may not answer in the English asked for, and the page read as any other ends the command unknown where
-    /// requirement 15 asks for a sign-in.
+    /// a sign-in is asked for.
     func testTheSessionExpiredPageIsKnownByItsPageClassInAnyLanguage() {
         let message = Self.dialog("セッションの有効期限が切れました。もう一度ログインしてください。")
         guard case .sessionExpired = page(#"<div class="htBlock-body specific-other_8">\#(message)</div>"#).kind else {

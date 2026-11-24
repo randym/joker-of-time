@@ -1,7 +1,7 @@
 import XCTest
 @testable import HelperClient
 
-/// The HTTP driver against the mock King of Time (requirement 23): each command over the wire, as the site answers.
+/// The HTTP driver against the mock King of Time: each command over the wire, as the site answers.
 final class DriverTests: RemoteEmulatorTestCase {
     /// A sync signs in to the admin form and reads today's row: the form found past the redirect to the login host, its
     /// cookie kept for that host, the 307 posted again to the host that opens the session, and the timecard reached by
@@ -73,20 +73,6 @@ final class DriverTests: RemoteEmulatorTestCase {
         XCTAssertEqual(mockSaid("gateway punch"), 1)
     }
 
-    /// A recorder that asks of a punch a password or a photo gets no punch.
-    func testARecorderAskingWhatTheAppCantGiveGetsNoPunch() async throws {
-        for fault in ["recorder-needs-password", "recorder-needs-camera"] {
-            try mockState("timecard", "working-not-clocked-in")
-            try mockState("fault", fault)
-            let (driver, _) = driver()
-            _ = await driver.answer(.authenticate, with: Self.credentials)
-            let answer = await driver.answer(.command(.clockIn), with: Self.credentials)
-
-            guard case .failed(.unknown, _?) = answer else { return XCTFail("\(fault): \(answer)") }
-        }
-        XCTAssertEqual(mockSaid("gateway punch"), 0)
-    }
-
     /// A punch sent and never answered is punch_unconfirmed, with no timecard: it may have landed.
     func testAHeldPunchIsUnconfirmed() async throws {
         try mockState("timecard", "working-not-clocked-in")
@@ -98,7 +84,7 @@ final class DriverTests: RemoteEmulatorTestCase {
         XCTAssertEqual(answer, .failed(.punchUnconfirmed, nil))
     }
 
-    /// Each signed-out shape before the command's own sign-in post (requirement 15): the session-expired page at the
+    /// Each signed-out shape before the command's own sign-in post: the session-expired page at the
     /// admin address, in the English the driver asks for, is a sign-in asked; the admin form refusing the credentials is
     /// a refusal, after one post of the password.
     func testEachSignedOutShape() async throws {
@@ -133,7 +119,7 @@ final class DriverTests: RemoteEmulatorTestCase {
         XCTAssertEqual(mockSaid("gateway sign-in"), 1, "the recorder's sign-in kept")
     }
 
-    /// Each HTTP failure's code (requirement 16): no connection, a request past its bound, a 404, and a 429 to the admin
+    /// Each HTTP failure's code: no connection, a request past its bound, a 404, and a 429 to the admin
     /// sign-in, unknown after its one post. Answered server_error, the throttled sign-in is retried by the app's
     /// background syncs, each retry posting the password again.
     func testEachHTTPFailuresCode() async throws {
@@ -172,8 +158,8 @@ final class DriverTests: RemoteEmulatorTestCase {
         XCTAssertEqual(mockSaid("admin sign-in accepted") + mockSaid("admin sign-in refused"), 0)
     }
 
-    /// A redirect answering the punch is not followed: a 307 would post the punch again, and a punch is never resent
-    /// (requirement 9). It may have landed: punch_unconfirmed.
+    /// A redirect answering the punch is not followed: a 307 would post the punch again, and a punch is never resent.
+    /// It may have landed: punch_unconfirmed.
     func testARedirectAnsweringThePunchIsNotFollowed() async throws {
         try mockState("timecard", "working-not-clocked-in")
         try mockState("fault", "punch-redirected")

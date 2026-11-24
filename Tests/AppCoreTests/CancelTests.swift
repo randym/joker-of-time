@@ -1,7 +1,7 @@
 import XCTest
 @testable import AppCore
 
-/// A cancelled command gets nothing at all (requirement 3d). A cancel follows only a stop the app asked for itself;
+/// A cancelled command gets nothing at all. A cancel follows only a stop the app asked for itself;
 /// a notice, a retry or a recorded fact from it would answer a question nobody asked.
 final class CancelTests: XCTestCase {
     func testACancelledCommandGetsNothingAtAll() {

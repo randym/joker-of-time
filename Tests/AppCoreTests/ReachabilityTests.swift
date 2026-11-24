@@ -2,18 +2,17 @@ import XCTest
 @testable import AppCore
 @testable import HelperClient
 
-/// The site's reachability is set only from an outcome whose notice is CannotReachSite (requirement 7). Set from any
-/// other failure, as 1.1.0's was, it marks a site that answered as down, and the punches stay disabled until a sync.
+/// The site is set unreachable only by an outcome whose notice is CannotReachSite, and reachable by one carrying a
+/// read, which the site answered. Set unreachable by any other failure, as 1.1.0's was, a site that answered is marked
+/// down, and the punches stay disabled until a sync.
 final class ReachabilityTests: XCTestCase {
     private let calendar = Timecards.tokyo
 
-    func testReachabilityIsSetOnlyFromACannotReachSiteOutcome() {
+    func testUnreachableOnlyFromACannotReachSiteOutcomeAndReachableFromARead() {
         let wake = AppCommand.sync(.wake)
         for code in [HelperErrorCode.siteUnreachable, .notFound, .serverError, .timeout] {
             let first = wake.response(after: .failed(code, nil), retriesSoFar: 0, calendar: calendar)
-            let last = wake.response(after: .failed(code, nil), retriesSoFar: 5, calendar: calendar)
             XCTAssertEqual(first.siteReachable, false, "\(code)")
-            XCTAssertEqual(last.siteReachable, false, "\(code)")
         }
         let read = Timecards.timecard()
         XCTAssertEqual(

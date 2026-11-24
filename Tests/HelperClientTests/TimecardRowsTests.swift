@@ -1,7 +1,7 @@
 import XCTest
 @testable import HelperClient
 
-/// The timecard's rows read as stage 1 read them (requirement 14).
+/// The timecard's rows read as stage 1 read them.
 final class TimecardRowsTests: XCTestCase {
     private let readAt = Date(timeIntervalSince1970: 1_795_510_800)
 
