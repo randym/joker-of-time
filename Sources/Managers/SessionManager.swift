@@ -244,6 +244,8 @@ final class SessionManager: NSObject, ObservableObject {
         case stopWorkMetLimitPrompt
         /// Clock-out dialog when over planned hours / 15 min nag ("You are 0h 15m over...").
         case stopWorkOverLimitPrompt
+        /// A punch the sync after it didn't show, with a sample timecard line.
+        case punchUnconfirmed
     }
 
     /// Show a specific alert for testing. No-op when not in local environment.
@@ -262,6 +264,10 @@ final class SessionManager: NSObject, ObservableObject {
         case .stopWorkEarlyPrompt: StopWorkEarly.present()
         case .stopWorkMetLimitPrompt: StopWorkOnTime.present()
         case .stopWorkOverLimitPrompt: StopWorkLate.present()
+        case .punchUnconfirmed:
+            PromptPresenter.present(
+                content: PunchUnconfirmed.self, detail: L10n.string("alert.punch_unconfirmed.timecard", "09:00", "—")
+            )
         }
     }
 

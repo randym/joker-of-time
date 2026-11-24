@@ -68,6 +68,10 @@
 "alert.node_not_found.title" = "Node.js not found";
 "alert.node_not_found.message" = "Automation needs Node.js. Install Node.js, then restart the app.";
 
+"alert.punch_unconfirmed.title" = "Punch not confirmed";
+"alert.punch_unconfirmed.message" = "Your punch may or may not have been recorded. Check your timecard on the King of Time site before punching again.";
+"alert.punch_unconfirmed.timecard" = "Timecard now: in %@, out %@";
+
 "alert.ok" = "OK";
 "alert.error_icon" = "Error";
 

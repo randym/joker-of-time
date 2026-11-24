@@ -32,6 +32,7 @@ extension Notification.Name {
     static let promptSomethingWentWrongDismiss = Notification.Name("PromptSomethingWentWrongDismiss")
     static let promptNodeNotFoundDismiss = Notification.Name("PromptNodeNotFoundDismiss")
     static let promptCannotReachSiteDismiss = Notification.Name("PromptCannotReachSiteDismiss")
+    static let promptPunchUnconfirmedDismiss = Notification.Name("PromptPunchUnconfirmedDismiss")
 }
 
 class AppDelegate: NSObject, NSApplicationDelegate {

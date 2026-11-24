@@ -54,6 +54,8 @@ extension PromptContent {
 
 struct PromptView<Content: PromptContent>: View {
     let content: Content.Type
+    /// A line under the message for what only this showing knows, such as a timecard.
+    let detail: String?
     
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -69,6 +71,12 @@ struct PromptView<Content: PromptContent>: View {
                         .font(.system(size: 13))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                    if let detail {
+                        Text(detail)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.primary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -105,7 +113,7 @@ enum PromptPresenter {
     }
     
     /// Present a prompt with the given content, closing the one open first: one prompt at a time. Call on main.
-    static func present<Content: PromptContent>(content: Content.Type) {
+    static func present<Content: PromptContent>(content: Content.Type, detail: String? = nil) {
         closeIfOpen()
         let panel = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: 420, height: 220),
@@ -120,7 +128,7 @@ enum PromptPresenter {
         panel.contentMinSize = NSSize(width: 420, height: 220)
         currentPanel = panel
         
-        let view = PromptView(content: content)
+        let view = PromptView(content: content, detail: detail)
         let hosting = NSHostingController(rootView: view)
         panel.contentViewController = hosting
         panel.center()

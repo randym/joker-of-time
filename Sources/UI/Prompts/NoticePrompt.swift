@@ -11,7 +11,8 @@ enum NoticePrompt {
         case .credentialsRequired: CredentialsRequired.present()
         case .cannotReachSite: CannotReachSite.present()
         case .networkOffline: NetworkOffline.present()
-        case .somethingWentWrong, .punchUnconfirmed: SomethingWentWrong.present()
+        case .somethingWentWrong: SomethingWentWrong.present()
+        case .punchUnconfirmed(let timecard): PunchUnconfirmed.present(showing: timecard)
         }
     }
 }

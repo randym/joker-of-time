@@ -72,6 +72,10 @@
 "alert.node_not_found.title" = "Node.js が見つかりません";
 "alert.node_not_found.message" = "自動処理に Node.js が必要です。Node.js をインストールして、アプリを再起動してください。";
 
+"alert.punch_unconfirmed.title" = "打刻を確認できません";
+"alert.punch_unconfirmed.message" = "打刻が記録されたかどうか確認できませんでした。もう一度打刻する前に、King of Time のサイトでタイムカードを確認してください。";
+"alert.punch_unconfirmed.timecard" = "現在のタイムカード: 出勤 %@、退勤 %@";
+
 "alert.ok" = "OK";
 "alert.error_icon" = "エラー";
 
