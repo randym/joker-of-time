@@ -80,6 +80,19 @@ final class GatewayTests: XCTestCase {
         XCTAssertEqual(try time(offset: #""not use""#), local.string(from: now))
     }
 
+    /// A recorder with no offset, or one not a number, gets no punch: its clock is not known, and read as no offset the
+    /// punch would carry UTC's wall time, nine hours early in Japan, past the commit point.
+    func testARecorderWithoutAUsableOffsetGetsNoPunch() throws {
+        let unusable = [
+            #"{"record_button": [{"id": "1", "mark": "1"}]}"#,
+            #"{"time_zone_offset": "+09:00", "record_button": [{"id": "1", "mark": "1"}]}"#,
+        ]
+        for recorder in unusable {
+            let account = try self.account(#"{"timerecorder": \#(recorder)}"#)
+            XCTAssertEqual(failure { try RecorderGateway.fields(of: .clockIn, account: account, browserID: "b", at: Date()) }, .unexpectedAnswer, recorder)
+        }
+    }
+
     /// A recorder that asks of a punch a password, a photo or a location, or has no button for it, is refused before
     /// anything is sent: the app can give none of them, and a punch the account can't take sent anyway could land
     /// half-made.
@@ -94,7 +107,9 @@ final class GatewayTests: XCTestCase {
             let account = try self.account(#"{"timerecorder": \#(recorder)}"#)
             XCTAssertEqual(failure { try RecorderGateway.fields(of: .clockIn, account: account, browserID: "b", at: Date()) }, .unsupportedRecorder, recorder)
         }
-        let locationAsked = try account(#"{"timerecorder": {"use_gps_flag": "1", "record_button": [{"id": "1", "mark": "1"}]}}"#)
+        let locationAsked = try account(
+            #"{"timerecorder": {"time_zone_offset": "32400000", "use_gps_flag": "1", "record_button": [{"id": "1", "mark": "1"}]}}"#
+        )
         XCTAssertNoThrow(try RecorderGateway.fields(of: .clockIn, account: locationAsked, browserID: "b", at: Date()), "a location asked, not required")
     }
 

@@ -104,11 +104,12 @@ final class RecorderGateway {
         guard account.takesAPunchByClick, let button = account.buttonID(marked: punch.mark) else {
             throw SiteFailure.unsupportedRecorder
         }
+        guard let time = account.recorderTime(at: now) else { throw SiteFailure.unexpectedAnswer }
         return [
             ("id", button), ("latitude", ""), ("longitude", ""), ("highAcPos", ""), ("lowAcPos", ""),
             ("highAccuracyFlg", "false"), ("credential_code", "40"), ("record_image", ""),
             ("user_token", account.userToken), ("timerecorder_id", account.selectedRecorder), ("browser_id", browserID),
-            ("unique_timestamp", account.recorderTime(at: now)), ("token", account.tokenB),
+            ("unique_timestamp", time), ("token", account.tokenB),
         ].map { FormField(name: $0.0, value: $0.1) }
     }
 
@@ -176,19 +177,21 @@ struct RecorderAccount {
     }
 
     /// The recorder's clock as its script keeps it (main.min.js:3343-3375): UTC moved by the account's offset in
-    /// milliseconds, written as wall time; the Mac's own time when the offset is 'not use'.
-    func recorderTime(at now: Date) -> String {
+    /// milliseconds, written as wall time; the Mac's own time when the offset is 'not use'. Nil when the offset is
+    /// missing or not a number, where the script would take none: the punch would carry UTC's wall time, nine hours
+    /// early in Japan, and a punch at the wrong time is past the commit point.
+    func recorderTime(at now: Date) -> String? {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.dateFormat = "yyyyMMddHHmmss"
-        let offset = recorder["time_zone_offset"]
-        if text(offset) == "not use" {
+        let offset = text(recorder["time_zone_offset"])
+        if offset == "not use" {
             formatter.timeZone = .current
             return formatter.string(from: now)
         }
+        guard let milliseconds = offset.flatMap({ Double($0) }), milliseconds.isFinite else { return nil }
         formatter.timeZone = TimeZone(identifier: "UTC")
-        let milliseconds = text(offset).flatMap { Double($0) } ?? 0
         return formatter.string(from: now.addingTimeInterval(milliseconds / 1000))
     }
 
