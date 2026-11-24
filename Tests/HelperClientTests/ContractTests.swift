@@ -2,9 +2,9 @@ import XCTest
 @testable import HelperClient
 
 final class ContractTests: XCTestCase {
-    /// Every code the contract names decodes to its own case, and a failure keeps the timecard it carried. A misspelt
-    /// raw value would turn that code into a protocol fault: the helper ended and the user told "something went wrong"
-    /// for, say, already clocked in.
+    /// Every code the contract names decodes to its own case, a failure keeps the timecard it carried, and a code
+    /// outside the thirteen decodes to nothing, a protocol fault, not unknown. A misspelt raw value would turn that code
+    /// into a protocol fault: the helper ended and the user told "something went wrong" for, say, already clocked in.
     func testEachOfTheContractsThirteenCodesDecodesToItsOwnCase() {
         // As written in src/contract.ts, ErrorCode.
         let contractCodes = [
@@ -23,6 +23,7 @@ final class ContractTests: XCTestCase {
         }
         XCTAssertEqual(Set(decoded).count, contractCodes.count)
         XCTAssertEqual(HelperErrorCode.allCases.count, contractCodes.count)
+        XCTAssertNil(HelperResponse.decode(Data(#"{"id":"sync-1","ok":false,"error":"made_up_code"}"#.utf8)))
 
         let withTimecard = Data(
             #"{"id":"clock-in-2","ok":false,"error":"already_clocked_in","timecard":{"date":"2026-11-24","isWorkingDay":true,"clockedInAt":"09:00","clockedOutAt":null,"syncedAt":"2026-11-24T00:30:00.000Z"}}"#.utf8

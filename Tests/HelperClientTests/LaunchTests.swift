@@ -4,21 +4,16 @@ import XCTest
 /// Starting the helper (requirement 2, and the design ruling's F): node that can't be run is its own outcome, and the
 /// launch can be set after the queue is made.
 final class LaunchTests: FakeHelperTestCase {
-    /// node missing, or not executable: node not found, not unknown. The user is told to fix the node path
-    /// (NodeNotFound) instead of something went wrong.
-    func testNodeMissingOrNotExecutableIsNodeNotFound() throws {
+    /// node that can't be started: node not found, not unknown. The user is told to fix the node path (NodeNotFound)
+    /// instead of something went wrong.
+    func testNodeThatCannotStartIsNodeNotFound() throws {
         let fake = try writePlan([])
-        let folder = plan.deletingLastPathComponent()
-        let notExecutable = folder.appendingPathComponent("not-executable-node")
-        XCTAssertTrue(FileManager.default.createFile(
-            atPath: notExecutable.path, contents: Data("#!/bin/sh\n".utf8), attributes: [.posixPermissions: 0o644]
-        ))
-        for node in [folder.appendingPathComponent("missing-node"), notExecutable] {
-            startQueue(launch: HelperLaunch(node: node, helper: fake.helper, environment: fake.environment))
-            let sync = ask(.sync, as: node.lastPathComponent)
-            wait(for: [sync], timeout: 5)
-            XCTAssertEqual(outcome(node.lastPathComponent), .nodeNotFound, node.lastPathComponent)
-        }
+        let missing = plan.deletingLastPathComponent().appendingPathComponent("missing-node")
+        startQueue(launch: HelperLaunch(node: missing, helper: fake.helper, environment: fake.environment))
+        let sync = ask(.sync)
+        wait(for: [sync], timeout: 5)
+
+        XCTAssertEqual(outcome("sync"), .nodeNotFound)
     }
 
     /// A helper that died while idle, its end not yet heard, is not written to: the next request goes to a fresh

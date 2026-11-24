@@ -15,23 +15,19 @@ final class ProtocolTests: FakeHelperTestCase {
         XCTAssertEqual(outcome("sync"), .success(read))
     }
 
-    /// Another request's id, a line that is not a response, or a code outside the contract's thirteen is a protocol
-    /// fault: the helper is ended, so the next request goes to a new one, and the command's state is unknown. Taken as
-    /// an answer, a stray line reports some other result as this command's.
+    /// Another request's id, or a line that is not a response, is a protocol fault: the helper is ended, so the next
+    /// request goes to a new one, and the command's state is unknown. Taken as an answer, a stray line reports some
+    /// other result as this command's.
     func testAProtocolFaultEndsTheHelperAndLeavesTheStateUnknown() throws {
-        try startQueue(plan: [
-            #"{"id":"sync-99","ok":true}"#,
-            "this is not a response",
-            #"{"id":"@ID@","ok":false,"error":"made_up_code"}"#,
-        ])
-        for fault in ["another id", "not a response", "a code outside the thirteen"] {
+        try startQueue(plan: [#"{"id":"sync-99","ok":true}"#, "this is not a response"])
+        for fault in ["another id", "not a response"] {
             let sync = ask(.sync, as: fault)
             wait(for: [sync], timeout: 5)
             XCTAssertEqual(outcome(fault), .stateUnknown, fault)
         }
 
-        XCTAssertEqual(namesRead(), ["sync", "sync", "sync"])
-        XCTAssertEqual(Set(pidsRead()).count, 3)
+        XCTAssertEqual(namesRead(), ["sync", "sync"])
+        XCTAssertEqual(Set(pidsRead()).count, 2)
     }
 
     /// punch_unconfirmed answered to a sync is a protocol fault: the contract gives it only after a click, to clock-in

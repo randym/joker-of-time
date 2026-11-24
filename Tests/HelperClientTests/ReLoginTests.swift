@@ -27,6 +27,17 @@ final class ReLoginTests: FakeHelperTestCase {
         XCTAssertEqual(namesRead(), ["clock-in", "authenticate"])
     }
 
+    /// A sign-in failing with another code, the site unreachable say, ends the command with that code: CannotReachSite,
+    /// not LoginFailed, which would send the user to retype a good password.
+    func testASignInFailingWithAnotherCodeEndsTheCommandWithThatCode() throws {
+        try startQueue(plan: [failed(.authenticationRequired), failed(.siteUnreachable)])
+        let clockIn = ask(.clockIn)
+        wait(for: [clockIn], timeout: 5)
+
+        XCTAssertEqual(outcome("clock-in"), .failed(.siteUnreachable, nil))
+        XCTAssertEqual(outcome("clock-in")?.notice, .cannotReachSite)
+    }
+
     /// Signed in again: the command is sent once more and its answer is the command's. Without it, every expired
     /// session costs the user a second press.
     func testAnAcceptedSignInSendsTheCommandOnceMore() throws {
