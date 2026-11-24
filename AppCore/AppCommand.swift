@@ -115,10 +115,7 @@ extension HelperOutcome {
             return .failed(.unreadableTimecard, nil)
         case .punchUnconfirmed(let own, let followUpSync):
             return .punchUnconfirmed(own, followUpSync: followUpSync.answered(with: nil))
-        case .success(.none), .failed, .credentialsRequired, .stateUnknown, .cancelled:
-            return self
-        // Goes with the helper process, once the app speaks to the site itself.
-        case .nodeNotFound:
+        case .success(.none), .failed, .credentialsRequired, .credentialsRefused, .stateUnknown, .cancelled:
             return self
         }
     }
@@ -139,10 +136,7 @@ extension HelperOutcome {
             return timecard
         case .punchUnconfirmed(_, let followUpSync):
             return followUpSync.read
-        case .credentialsRequired, .stateUnknown, .cancelled:
-            return nil
-        // Goes with the helper process, once the app speaks to the site itself.
-        case .nodeNotFound:
+        case .credentialsRequired, .credentialsRefused, .stateUnknown, .cancelled:
             return nil
         }
     }

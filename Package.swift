@@ -32,8 +32,7 @@ let package = Package(
         ),
         .testTarget(
             name: "HelperClientTests",
-            dependencies: ["HelperClient"],
-            exclude: ["fake-helper.sh"]
+            dependencies: ["HelperClient"]
         ),
         .testTarget(
             name: "AppCoreTests",

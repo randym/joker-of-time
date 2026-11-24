@@ -1,61 +1,64 @@
 import Foundation
 
-/// One command carried to its outcome, and every decision on the way: what an answer means, when to sign in again,
-/// and when a punch needs a sync to tell whether it landed. A value the queue holds; the queue does what each step
-/// returns.
-struct HelperTurn {
+/// One command carried to its outcome, and every decision on the way: whether the session lets it through, when to sign
+/// in, what an answer means, and when a punch needs a sync to tell whether it landed. A value the queue holds; the queue
+/// does what each step returns.
+struct HelperTurn<Caller> {
     /// What the queue does next for this turn.
     enum Next {
-        /// Send the turn's command: the first time, or again after a re-login.
-        case sendCommand
         /// Ask the caller's store for credentials; the answer comes back to `credentialsLoaded`.
         case loadCredentials
         /// Sign in with these, on the command's behalf.
         case sendAuthenticate(HelperCredentials)
+        /// Send the turn's command with these: after the store is read, or again after a sign-in.
+        case sendCommand(HelperCredentials)
         /// The punch may have landed, so it is never sent again: its callers go with a sync put first, whose answer
         /// decides.
         case followUpSync
-        /// The turn is over; `owesSync` when what the helper did is now unknown.
+        /// The turn is over; `owesSync` when what the driver did is now unknown.
         case end(HelperOutcome, owesSync: Bool)
+    }
+
+    /// One caller's run(): its tag, and the completion that hears the turn's outcome with every tag that joined it.
+    struct Ask {
+        let caller: Caller
+        let completion: (HelperOutcome, [Caller]) -> Void
     }
 
     /// The punch a follow-up sync judges, and who is waiting to hear about it.
     struct FollowedPunch {
         let command: HelperCommand
-        let completions: [(HelperOutcome) -> Void]
-        /// What its punch_unconfirmed answer read after the click.
+        let asks: [Ask]
+        /// What its punch_unconfirmed answer read after the punch.
         let timecard: Timecard?
     }
 
     private enum Stage {
         case waiting
-        case command
-        case credentials
-        case authenticate
+        case loadingCredentials
+        case signingIn(HelperCredentials)
+        case sendingCommand(HelperCredentials)
     }
-
-    /// Its own re-login, and one more on the fresh helper its command went to when the signed-in one was gone.
-    private static let maximumSignIns = 2
 
     let number: Int
     let command: HelperCommand
-    var completions: [(HelperOutcome) -> Void]
+    var asks: [Ask]
     let followingUp: FollowedPunch?
-    /// A sync owed after a hang has been put ahead of this command, which runs next whatever that sync's outcome.
+    /// A sync owed after a deadline has been put ahead of this command, which runs next whatever that sync's outcome.
     var precededBySync = false
     private var stage = Stage.waiting
     private var stopped = false
-    /// What a punch_unconfirmed answer read after the click, for the sync that follows it up.
-    private var readAfterClick: Timecard?
-    /// The helper this turn's latest sign-in landed on, by its number. A fresh helper starts signed out
-    /// (src/browser.ts), so one that took the command in that helper's place never saw the sign-in.
-    private var signedInOn: Int?
-    private var signIns = 0
+    /// The session was signed out when the turn started, so a sign-in goes before the command.
+    private var signsInFirst = false
+    /// This turn has signed in: asked to sign in again after that, it ends.
+    private var signedIn = false
+    /// What a punch_unconfirmed answer read after the punch, for the sync that follows it up.
+    private var readAfterPunch: Timecard?
 
-    init(number: Int, command: HelperCommand, completions: [(HelperOutcome) -> Void]) {
+    init(number: Int, command: HelperCommand, asks: [Ask]) {
         self.number = number
         self.command = command
-        self.completions = completions
+        self.asks = asks
         followingUp = nil
     }
 
@@ -63,55 +66,61 @@ struct HelperTurn {
     init(number: Int, followingUp punch: HelperTurn) {
         self.number = number
         command = .sync
-        completions = []
-        followingUp = FollowedPunch(command: punch.command, completions: punch.completions, timecard: punch.readAfterClick)
+        asks = []
+        followingUp = FollowedPunch(command: punch.command, asks: punch.asks, timecard: punch.readAfterPunch)
     }
 
-    mutating func start() -> Next {
-        stage = .command
-        return .sendCommand
+    /// The session's gate, before the store is read or anything is sent.
+    mutating func start(session: SiteSession) -> Next {
+        // Nothing is asked of the site, so a sync owed stays owed.
+        guard session != .refused else { return .end(.credentialsRefused, owesSync: false) }
+        signsInFirst = session == .signedOut
+        stage = .loadingCredentials
+        return .loadCredentials
     }
 
-    /// The answer, and the number of the helper that gave it.
-    mutating func answered(_ answer: HelperAnswer, by helper: Int) -> Next {
-        if stage == .authenticate { return signInAnswered(answer, by: helper) }
-        return commandAnswered(answer, by: helper)
-    }
-
+    /// Every request of the turn carries them: each command signs in to the timecard, and a punch sends the browser id.
     mutating func credentialsLoaded(_ credentials: HelperCredentials?) -> Next {
         guard let credentials = credentials else { return .end(.credentialsRequired, owesSync: false) }
-        stage = .authenticate
-        return .sendAuthenticate(credentials)
+        return signsInFirst ? signIn(with: credentials) : sendCommand(with: credentials)
     }
 
-    /// stop() caught this turn. The request in flight is still answered, and nothing more is sent: the stop closed that
-    /// helper's input, and a fresh helper after a change of account may be another account. While credentials load,
-    /// between two requests, it ends now.
+    /// The answer to the request in flight, and what it says of the session.
+    mutating func answered(_ answer: HelperAnswer, session: inout SiteSession) -> Next {
+        // A stopped turn's answer came from the driver the stop dropped, maybe of the credentials it came to replace:
+        // it says nothing of the session the next command meets, which the stop reset.
+        switch stage {
+        case .signingIn(let credentials):
+            if !stopped { session.signInAnswered(answer) }
+            return signInAnswered(answer, with: credentials)
+        case .sendingCommand(let credentials):
+            if !stopped { session.commandAnswered(answer) }
+            return commandAnswered(answer, with: credentials)
+        case .waiting, .loadingCredentials:
+            preconditionFailure("the queue takes an answer only for the request in flight, which only a sign-in or a command is")
+        }
+    }
+
+    /// stop() caught this turn. The request in flight is still answered, and nothing more is sent: the stop dropped
+    /// that driver, and a new one after a change of account may be another account. While credentials load, between
+    /// two requests, it ends now.
     mutating func stop() -> Next? {
         stopped = true
-        return stage == .credentials ? cancelled() : nil
+        guard case .loadingCredentials = stage else { return nil }
+        return cancelled()
     }
 
-    func helperEnded() -> Next {
+    /// The deadline passed and the driver was discarded, its request maybe carried out.
+    func discarded() -> Next {
         .end(.stateUnknown, owesSync: true)
     }
 
-    func helperCouldNotStart() -> Next {
-        .end(.nodeNotFound, owesSync: false)
-    }
-
     /// The calls an ending makes on main: each caller hears the outcome, and the callers of the punch this sync follows
-    /// up hear the punch's own.
+    /// up hear the punch's own; each with every caller of its own turn.
     func calls(for outcome: HelperOutcome) -> [() -> Void] {
-        var calls: [() -> Void] = []
-        for completion in completions {
-            calls.append { completion(outcome) }
-        }
+        var calls = HelperTurn.calls(to: asks, hearing: outcome)
         if let punch = followingUp {
-            let punchOutcome = HelperTurn.outcome(of: punch, after: outcome)
-            for completion in punch.completions {
-                calls.append { completion(punchOutcome) }
-            }
+            calls += HelperTurn.calls(to: punch.asks, hearing: HelperTurn.outcome(of: punch, after: outcome))
         }
         return calls
     }
@@ -122,44 +131,53 @@ struct HelperTurn {
         return .punchUnconfirmed(punch.timecard, followUpSync: sync)
     }
 
-    private mutating func commandAnswered(_ answer: HelperAnswer, by helper: Int) -> Next {
+    private static func calls(to asks: [Ask], hearing outcome: HelperOutcome) -> [() -> Void] {
+        let callers = asks.map { $0.caller }
+        return asks.map { ask in { ask.completion(outcome, callers) } }
+    }
+
+    private mutating func signIn(with credentials: HelperCredentials) -> Next {
+        stage = .signingIn(credentials)
+        return .sendAuthenticate(credentials)
+    }
+
+    private mutating func sendCommand(with credentials: HelperCredentials) -> Next {
+        stage = .sendingCommand(credentials)
+        return .sendCommand(credentials)
+    }
+
+    /// Refused (invalid_credentials) is LoginFailed; any other code is what kept the command from running.
+    private mutating func signInAnswered(_ answer: HelperAnswer, with credentials: HelperCredentials) -> Next {
+        if stopped { return cancelled() }
+        switch answer {
+        case .ok:
+            signedIn = true
+            return sendCommand(with: credentials)
+        case .failed(let code, let timecard):
+            return .end(.failed(code, timecard), owesSync: false)
+        }
+    }
+
+    private mutating func commandAnswered(_ answer: HelperAnswer, with credentials: HelperCredentials) -> Next {
         switch answer {
         case .ok(let timecard):
             return .end(.success(timecard), owesSync: false)
         case .failed(.authenticationRequired, let timecard):
             if stopped { return cancelled() }
-            // Asked again by the helper it just signed in on: the helper's own fault, not a sign-in to retry. Any
-            // other helper gets a sign-in of its own while the turn has one left: a helper that dies after each
-            // sign-in would otherwise start a helper and a browser per sign-in, and hold every command behind this one.
-            if helper == signedInOn || signIns == HelperTurn.maximumSignIns {
-                return .end(.failed(.authenticationRequired, timecard), owesSync: false)
-            }
-            stage = .credentials
-            return .loadCredentials
+            // Asked again after this turn's own sign-in: the site's fault, not a sign-in to retry, which would sign in
+            // for ever. A turn's driver can't change before it ends, so one sign-in is all it can need.
+            if signedIn { return .end(.failed(.authenticationRequired, timecard), owesSync: false) }
+            return signIn(with: credentials)
         case .failed(.punchUnconfirmed, let timecard):
             if stopped { return .end(.punchUnconfirmed(timecard, followUpSync: .cancelled), owesSync: true) }
-            readAfterClick = timecard
+            readAfterPunch = timecard
             return .followUpSync
         case .failed(let code, let timecard):
             return .end(.failed(code, timecard), owesSync: false)
         }
     }
 
-    /// Refused (invalid_credentials) is LoginFailed; any other code is what kept the command from running.
-    private mutating func signInAnswered(_ answer: HelperAnswer, by helper: Int) -> Next {
-        if stopped { return cancelled() }
-        switch answer {
-        case .ok:
-            stage = .command
-            signedInOn = helper
-            signIns += 1
-            return .sendCommand
-        case .failed(let code, let timecard):
-            return .end(.failed(code, timecard), owesSync: false)
-        }
-    }
-
-    /// Nothing was clicked. A follow-up sync that ends before reading the timecard leaves its punch unknown, so a sync
+    /// Nothing was punched. A follow-up sync that ends before reading the timecard leaves its punch unknown, so a sync
     /// is owed.
     private func cancelled() -> Next {
         .end(.cancelled, owesSync: followingUp != nil)

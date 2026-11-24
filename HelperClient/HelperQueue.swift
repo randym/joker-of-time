@@ -1,107 +1,93 @@
 import Foundation
 
-/// Where to find the helper: node, the helper's cli.js, and the environment node runs with (never credentials).
-public struct HelperLaunch {
-    public let node: URL
-    public let helper: URL
-    public let environment: [String: String]
-
-    public init(node: URL, helper: URL, environment: [String: String]) {
-        self.node = node
-        self.helper = helper
-        self.environment = environment
-    }
-}
-
 public enum HelperLogLevel {
     case error
     case info
     case verbose
 }
 
-/// The app's one way to the helper (src/contract.ts): it owns the helper process and sends its commands one at a time,
-/// in arrival order, each carried to its outcome. Every entry point is safe from any thread and returns at once; every
-/// completion and event arrives on main.
+/// The app's one way to the site: it sends commands one at a time, in arrival order, each carried to its outcome over a
+/// driver it makes and drops. Every entry point is safe from any thread and returns at once; every completion and event
+/// arrives on main.
 ///
-/// All its state lives on one serial queue, and nothing on that queue waits: a line, an output's end, an exit, a
-/// deadline and the caller's credentials each arrive as an event naming the helper or request it is about, and one no
-/// longer current is dropped. The decisions are each turn's (HelperTurn); this class does what they say.
-public final class HelperQueue {
+/// All its state lives on one serial queue, and nothing on that queue waits: an answer, a deadline and the caller's
+/// credentials each arrive as an event naming the request or turn it is about, and one no longer current is dropped.
+/// The decisions are each turn's (HelperTurn) and the session's (SiteSession); this class does what they say. That
+/// queue, not the compiler, is what makes it safe to share, hence unchecked.
+public final class HelperQueue<Caller>: @unchecked Sendable {
+    private typealias Turn = HelperTurn<Caller>
+
     private struct InFlight {
         let id: String
         let name: HelperRequestName
-        let helper: HelperProcess
+        let task: Task<Void, Never>
         let deadline: DispatchWorkItem
     }
 
     private let queue = DispatchQueue(label: "HelperClient.HelperQueue")
+    private let makeDriver: () -> SiteDriver
     private let credentials: () -> HelperCredentials?
     private let timings: HelperTimings
     private let log: (HelperLogLevel, String) -> Void
     private let onEvent: (HelperEvent) -> Void
 
-    private var launch: HelperLaunch?
-    private var waiting: [HelperTurn] = []
-    private var turn: HelperTurn?
+    private var waiting: [Turn] = []
+    private var turn: Turn?
     private var inFlight: InFlight?
-    /// The helper that takes the next request: nil when none is running, or the one running was stopped.
-    private var helper: HelperProcess?
-    /// Set when what the helper did is unknown; a sync goes before the next command until the helper answers one.
+    /// The driver that takes the next request: nil until one is needed, and again once it is dropped.
+    private var driver: SiteDriver?
+    /// Whether the site has us signed in, or refused the credentials; every turn passes it first.
+    private var session = SiteSession.signedOut
+    /// Set when what the driver did is unknown; a sync goes before the next command until one is answered.
     private var syncOwed = false
     private var requestCount = 0
     private var turnCount = 0
-    private var helperCount = 0
 
     /// - Parameters:
-    ///   - launch: where node and the helper are; nil until the caller has found node (then `setLaunch`).
-    ///   - credentials: called off main and off the queue when the helper asks to sign in again. It may block (the
-    ///     keychain), and must touch nothing main owns.
-    ///   - log: called on the queue's own thread, never with a request line.
+    ///   - makeDriver: a new driver, signed out, made when a request needs one and none is current.
+    ///   - credentials: called off main and off the queue at each turn's start, once the session lets it through. It may
+    ///     block (the keychain), and must touch nothing main owns.
+    ///   - log: called on the queue's own thread, never with credentials.
     ///   - onEvent: called on main.
-    public init(
-        launch: HelperLaunch?,
+    init(
+        makeDriver: @escaping () -> SiteDriver,
         credentials: @escaping () -> HelperCredentials?,
-        timings: HelperTimings = .contract,
+        timings: HelperTimings,
         log: @escaping (HelperLogLevel, String) -> Void,
         onEvent: @escaping (HelperEvent) -> Void
     ) {
-        self.launch = launch
+        self.makeDriver = makeDriver
         self.credentials = credentials
         self.timings = timings
         self.log = log
         self.onEvent = onEvent
     }
 
-    /// Queues the command; its completion is called once, on main.
-    public func run(_ command: HelperCommand, completion: @escaping (HelperOutcome) -> Void) {
-        queue.async { self.enqueue(command, completion) }
+    /// Queues the command for the caller. Its completion is called once, on main, with the outcome and every caller its
+    /// turn answered, in the order they asked: a sync asked while a sync waits joins it, and both hear one outcome.
+    public func run(
+        _ command: HelperCommand, for caller: Caller, completion: @escaping (HelperOutcome, _ callers: [Caller]) -> Void
+    ) {
+        let ask = Turn.Ask(caller: caller, completion: completion)
+        queue.async { self.enqueue(command, ask) }
     }
 
-    /// Where node and the helper are from the next helper start on. The helper already running keeps going.
-    public func setLaunch(_ launch: HelperLaunch?) {
-        queue.async { self.replaceLaunch(launch) }
-    }
-
-    /// Answers every waiting command cancelled and closes the helper's stdin: the command in flight is answered, and the
-    /// next command starts a fresh helper. Before a quit, and after the credentials change.
+    /// Answers every waiting command cancelled and drops the driver: the command in flight is still answered and sends
+    /// nothing more, and the next command goes to a new driver, which signs in. It lifts a refusal of the credentials:
+    /// after they are saved or cleared, and before a quit.
     public func stop() {
         queue.async { self.stopOnQueue() }
     }
 
-    private func replaceLaunch(_ launch: HelperLaunch?) {
-        dispatchPrecondition(condition: .onQueue(queue))
-        self.launch = launch
-    }
-
-    private func enqueue(_ command: HelperCommand, _ completion: @escaping (HelperOutcome) -> Void) {
+    private func enqueue(_ command: HelperCommand, _ ask: Turn.Ask) {
         dispatchPrecondition(condition: .onQueue(queue))
         // Only the last waiting turn is joined: behind any other command, a joining caller would hear a timecard read
         // before a command it queued behind.
         if command == .sync, waiting.last?.command == .sync {
-            waiting[waiting.count - 1].completions.append(completion)
+            waiting[waiting.count - 1].asks.append(ask)
         } else {
             turnCount += 1
-            waiting.append(HelperTurn(number: turnCount, command: command, completions: [completion]))
+            waiting.append(Turn(number: turnCount, command: command, asks: [ask]))
         }
         deliver(startNextTurn())
     }
@@ -113,12 +99,10 @@ public final class HelperQueue {
             calls += cancelled.calls(for: .cancelled)
         }
         waiting = []
-        if let stopped = helper {
-            log(.info, "stopping the helper (pid \(stopped.pid)): its input is closed")
-            stopped.closeInput()
-            helper = nil
-            if inFlight?.helper !== stopped { endUnlessItExits(stopped) }
-        }
+        // The request in flight keeps its driver until it answers. The next command may be another account's.
+        if driver != nil { log(.info, "stopped: the next command goes to a new driver") }
+        driver = nil
+        session.reset()
         if var current = turn {
             let next = current.stop()
             turn = current
@@ -135,29 +119,31 @@ public final class HelperQueue {
         if syncOwed, waiting[0].command != .sync, !waiting[0].precededBySync {
             waiting[0].precededBySync = true
             turnCount += 1
-            waiting.insert(HelperTurn(number: turnCount, command: .sync, completions: []), at: 0)
+            waiting.insert(Turn(number: turnCount, command: .sync, asks: []), at: 0)
         }
         var next = waiting.removeFirst()
-        let step = next.start()
+        let step = next.start(session: session)
         turn = next
         return [reported(.running(next.command))] + act(on: step, for: next)
     }
 
     /// Does what the turn decided.
-    private func act(on next: HelperTurn.Next, for current: HelperTurn) -> [() -> Void] {
+    private func act(on next: Turn.Next, for current: Turn) -> [() -> Void] {
         dispatchPrecondition(condition: .onQueue(queue))
         switch next {
-        case .sendCommand:
-            return send(HelperRequestName(current.command), credentials: nil, for: current)
         case .loadCredentials:
             loadCredentials(forTurn: current.number)
             return []
         case .sendAuthenticate(let credentials):
-            return send(.authenticate, credentials: credentials, for: current)
+            send(.authenticate, credentials: credentials)
+            return []
+        case .sendCommand(let credentials):
+            send(HelperRequestName(current.command), credentials: credentials)
+            return []
         case .followUpSync:
             turn = nil
             turnCount += 1
-            waiting.insert(HelperTurn(number: turnCount, followingUp: current), at: 0)
+            waiting.insert(Turn(number: turnCount, followingUp: current), at: 0)
             return startNextTurn()
         case .end(let outcome, let owesSync):
             turn = nil
@@ -166,177 +152,64 @@ public final class HelperQueue {
         }
     }
 
-    /// Sends the request to the helper taking requests, starting one when none is.
-    private func send(_ name: HelperRequestName, credentials: HelperCredentials?, for current: HelperTurn) -> [() -> Void] {
+    /// Sends the request to the current driver, making one when there is none, and arms its deadline.
+    private func send(_ name: HelperRequestName, credentials: HelperCredentials) {
         dispatchPrecondition(condition: .onQueue(queue))
         requestCount += 1
         let id = "\(name.rawValue)-\(requestCount)"
         log(.info, "sending \(id)")
-        let line = HelperRequest(id: id, name: name, credentials: credentials).line()
-        return write(line, id: id, name: name, for: current, isRetry: false)
-    }
-
-    /// Writes the request's line and arms its deadline. A write fails only when the helper is already gone, so the
-    /// request never reached it: it is written once more, to a fresh helper. That is also how a helper that died while
-    /// idle is found when its exit is still queued behind this request.
-    private func write(_ line: Data, id: String, name: HelperRequestName, for current: HelperTurn, isRetry: Bool) -> [() -> Void] {
-        dispatchPrecondition(condition: .onQueue(queue))
-        guard let target = helper ?? startHelper() else {
-            return act(on: current.helperCouldNotStart(), for: current)
+        let target = currentDriver()
+        // The driver sends only inside this Task, so cancelling it stops the request in flight and anything after it.
+        let task = Task { [weak self] in
+            let answer = await target.answer(name, with: credentials)
+            guard let self = self else { return }
+            self.queue.async { self.answered(answer, to: id) }
         }
-        let deadline = DispatchWorkItem { [weak self, weak target] in
-            guard let self = self, let target = target else { return }
-            self.deadlinePassed(id, at: target)
-        }
-        inFlight = InFlight(id: id, name: name, helper: target, deadline: deadline)
+        let deadline = DispatchWorkItem { [weak self] in self?.deadlinePassed(id) }
+        inFlight = InFlight(id: id, name: name, task: task, deadline: deadline)
         queue.asyncAfter(deadline: .now() + timings.deadline(for: name), execute: deadline)
-        do {
-            try target.write(line)
-            return []
-        } catch {
-            guard !isRetry else {
-                log(.error, "could not send \(id), so the helper is ended: \(error.localizedDescription)")
-                return endHelper(target)
-            }
-            log(.error, "could not send \(id), the helper being gone, so it goes to a fresh one: \(error.localizedDescription)")
-            deadline.cancel()
-            inFlight = nil
-            drop(target)
-            return write(line, id: id, name: name, for: current, isRetry: true)
-        }
     }
 
-    private func startHelper() -> HelperProcess? {
+    private func currentDriver() -> SiteDriver {
         dispatchPrecondition(condition: .onQueue(queue))
-        guard let launch = self.launch else {
-            log(.error, "no node to start the helper with")
-            return nil
-        }
-        helperCount += 1
-        let started = HelperProcess(
-            number: helperCount,
-            events: queue,
-            log: log,
-            onLine: { [weak self] source, line in self?.received(line, from: source) },
-            onOutputEnd: { [weak self] source in self?.outputEnded(source) },
-            onExit: { [weak self] source in self?.exited(source) }
-        )
-        do {
-            try started.start(launch)
-        } catch {
-            log(.error, "could not start node at \(launch.node.path): \(error.localizedDescription)")
-            return nil
-        }
-        log(.info, "started the helper (pid \(started.pid))")
-        helper = started
-        return started
+        if let driver = driver { return driver }
+        log(.info, "a new driver, signed out")
+        let made = makeDriver()
+        driver = made
+        return made
     }
 
-    private func received(_ line: Data, from source: HelperProcess) {
+    private func answered(_ answer: HelperAnswer, to id: String) {
         dispatchPrecondition(condition: .onQueue(queue))
-        guard !source.isEnding else { return }
-        guard let request = inFlight, request.helper === source else {
-            log(.error, "the helper wrote with nothing asked of it, so it is ended: \(text(line))")
-            deliver(endHelper(source))
-            return
-        }
-        guard let response = HelperResponse.decode(line), response.id == request.id,
-              request.name.allows(response.answer) else {
-            log(.error, "not an answer to \(request.id), so the helper is ended: \(text(line))")
-            deliver(endHelper(source))
+        // A driver discarded at its deadline still answers, its cancelled request ending: taken, that answer would be
+        // read as the answer to the request now in flight.
+        guard let request = inFlight, request.id == id else {
+            log(.info, "\(id) was answered after it was given up, so the answer is dropped")
             return
         }
         request.deadline.cancel()
         inFlight = nil
-        log(.info, "\(request.id): \(describe(response.answer))")
-        // A stopped helper's last answer: it gets no further request.
-        if source.inputClosed { endUnlessItExits(source) }
-        // Any answer to a sync pays a sync owed: the helper reads the timecard itself before any click.
+        log(.info, "\(id): \(describe(answer))")
+        // Any answer to a sync pays a sync owed: the driver reads the timecard itself before any punch.
         if request.name == .sync { syncOwed = false }
         guard var current = turn else { return }
-        let next = current.answered(response.answer, by: source.number)
+        let next = current.answered(answer, session: &session)
         turn = current
-        var calls: [() -> Void] = []
-        if let timecard = response.answer.timecard { calls.append(reported(.timecard(timecard))) }
-        deliver(calls + act(on: next, for: current))
+        deliver(act(on: next, for: current))
     }
 
-    /// Every line the helper wrote has been read. Unasked, it can answer nothing more, yet it may still be running, its
-    /// output closed, so it is ended, whether a request was in flight on it, it was idle or it was stopped.
-    private func outputEnded(_ source: HelperProcess) {
+    /// No answer in time: the driver is discarded with its session, and its request, maybe carried out, is cancelled.
+    /// Nothing more is sent on it, so the turn settles now, and the sync owed goes to a new driver.
+    private func deadlinePassed(_ id: String) {
         dispatchPrecondition(condition: .onQueue(queue))
-        guard !source.isEnding else { return }
-        if let request = inFlight, request.helper === source {
-            log(.error, "the helper's output ended during \(request.id), so it is ended")
-        }
-        deliver(endHelper(source))
-    }
-
-    private func exited(_ source: HelperProcess) {
-        dispatchPrecondition(condition: .onQueue(queue))
-        if helper === source { helper = nil }
-        guard let request = inFlight, request.helper === source else { return }
-        guard !source.isEnding else {
-            log(.error, "the helper was ended during \(request.id)")
-            deliver(settleHelperEnded())
-            return
-        }
-        // Exited unasked, it may still have an answer in its output, all read only at the output's end; a child it left
-        // holding its stdout keeps that end off, so the wait for it is bounded.
-        let id = request.id
-        queue.asyncAfter(deadline: .now() + timings.browserClose) { [weak self, weak source] in
-            guard let self = self, let source = source else { return }
-            self.outputDidNotEnd(source, during: id)
-        }
-    }
-
-    private func outputDidNotEnd(_ source: HelperProcess, during id: String) {
-        dispatchPrecondition(condition: .onQueue(queue))
-        guard let request = inFlight, request.id == id, request.helper === source else { return }
-        log(.error, "the helper exited during \(id), and its output did not end in \(timings.browserClose) s")
-        deliver(endHelper(source))
-    }
-
-    private func deadlinePassed(_ id: String, at source: HelperProcess) {
-        dispatchPrecondition(condition: .onQueue(queue))
-        guard let request = inFlight, request.id == id, request.helper === source else { return }
-        log(.error, "no answer to \(id) in \(timings.deadline(for: request.name)) s, so the helper is ended")
-        deliver(endHelper(source))
-    }
-
-    /// Stops reading it and ends it. A turn it had in flight settles on its exit, at once if it has already exited:
-    /// while it runs it may still land a click, which a sync sent to a fresh helper beside it would miss.
-    private func endHelper(_ ending: HelperProcess) -> [() -> Void] {
-        dispatchPrecondition(condition: .onQueue(queue))
-        drop(ending)
-        guard !ending.isRunning, let request = inFlight, request.helper === ending else { return [] }
-        return settleHelperEnded()
-    }
-
-    /// Stops reading the helper, and ends it if it is still running.
-    private func drop(_ dropped: HelperProcess) {
-        dispatchPrecondition(condition: .onQueue(queue))
-        if helper === dropped { helper = nil }
-        dropped.end(killAfter: timings.browserClose)
-    }
-
-    /// A stopped helper with nothing left to answer closes its browser and exits by itself, in a time the contract
-    /// bounds; one still running after that is ended.
-    private func endUnlessItExits(_ stopped: HelperProcess) {
-        dispatchPrecondition(condition: .onQueue(queue))
-        queue.asyncAfter(deadline: .now() + timings.shutdown) { [weak self, weak stopped] in
-            guard let self = self, let stopped = stopped, stopped.isRunning else { return }
-            self.log(.error, "the stopped helper (pid \(stopped.pid)) did not exit in \(self.timings.shutdown) s, so it is ended")
-            stopped.end(killAfter: self.timings.browserClose)
-        }
-    }
-
-    private func settleHelperEnded() -> [() -> Void] {
-        dispatchPrecondition(condition: .onQueue(queue))
-        guard let request = inFlight, let current = turn else { return [] }
-        request.deadline.cancel()
+        guard let request = inFlight, request.id == id else { return }
+        log(.error, "no answer to \(id) in \(timings.deadline(for: request.name)) s, so its driver is discarded")
+        request.task.cancel()
         inFlight = nil
-        return act(on: current.helperEnded(), for: current)
+        driver = nil
+        session.reset()
+        guard let current = turn else { return }
+        deliver(act(on: current.discarded(), for: current))
     }
 
     private func loadCredentials(forTurn number: Int) {
@@ -357,7 +230,7 @@ public final class HelperQueue {
         deliver(act(on: next, for: current))
     }
 
-    /// One hop to main for everything an event produced, in order: a timecard before the completion that read it.
+    /// One hop to main for everything an event produced, in order.
     private func deliver(_ calls: [() -> Void]) {
         guard !calls.isEmpty else { return }
         DispatchQueue.main.async {
@@ -377,9 +250,5 @@ public final class HelperQueue {
         case .ok: return "ok"
         case .failed(let code, _): return code.rawValue
         }
-    }
-
-    private func text(_ line: Data) -> String {
-        String(decoding: line, as: UTF8.self)
     }
 }

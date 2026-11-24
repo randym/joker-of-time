@@ -30,8 +30,6 @@ public enum Notice: Equatable {
         case .credentialsRequired: self = .credentialsRequired
         case .cannotReachSite: self = .cannotReachSite
         case .somethingWentWrong: self = .somethingWentWrong
-        // Goes with the helper process, once the app speaks to the site itself.
-        case .nodeNotFound: return nil
         case .punchUnconfirmed: self = .punchUnconfirmed(nil)
         }
     }

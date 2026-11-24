@@ -12,6 +12,7 @@ final class NoticeTests: XCTestCase {
 
     func testARefusedAccountIsLoginFailedAndNoneStoredIsCredentialsRequired() {
         XCTAssertEqual(HelperOutcome.failed(.invalidCredentials, nil).notice, .loginFailed)
+        XCTAssertEqual(HelperOutcome.credentialsRefused.notice, .loginFailed)
         XCTAssertEqual(HelperOutcome.credentialsRequired.notice, .credentialsRequired)
     }
 
@@ -19,10 +20,6 @@ final class NoticeTests: XCTestCase {
         for code in [HelperErrorCode.siteUnreachable, .notFound, .serverError, .timeout] {
             XCTAssertEqual(HelperOutcome.failed(code, nil).notice, .cannotReachSite, "\(code)")
         }
-    }
-
-    func testNodeThatCannotStartIsNodeNotFound() {
-        XCTAssertEqual(HelperOutcome.nodeNotFound.notice, .nodeNotFound)
     }
 
     func testEverythingUnexplainedIsSomethingWentWrong() {
