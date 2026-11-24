@@ -50,6 +50,21 @@ final class StopTests: FakeHelperTestCase {
         XCTAssertTrue(waitUntil(seconds: 5) { pids.allSatisfy { kill($0, 0) != 0 } }, "a stopped helper is still running")
     }
 
+    /// A stopped helper whose output ends while it runs on is ended at that end. Its shutdown timer can't end it: once
+    /// its output has ended, nothing holds it. Let go running, its browser stays open beside each fresh helper for the
+    /// app's life.
+    func testAStoppedHelperWhoseOutputEndsWhileItRunsIsEnded() throws {
+        // The fake closes its output once its input ends, then holds on for 10 s by itself; the shutdown bound is 1 s.
+        try startQueue(plan: ["close-output hold " + ok()])
+        let sync = ask(.sync)
+        wait(for: [sync], timeout: 5)
+        queue.stop()
+
+        let pids = pidsRead()
+        XCTAssertEqual(pids.count, 1)
+        XCTAssertTrue(waitUntil(seconds: 5) { pids.allSatisfy { kill($0, 0) != 0 } }, "the stopped helper is still running")
+    }
+
     /// A stop while the credentials load, between a sign-in's steps: the command is cancelled, and nothing more is
     /// sent, even once the credentials arrive. A stop comes before a quit or after the account changed: a sign-in
     /// after it would start a helper the app is closing, or sign in the account just replaced.

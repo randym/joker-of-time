@@ -5,6 +5,7 @@
 # A step is a response line, its @ID@ replaced by the request's id, or one of:
 #   delay <seconds> <step>       the step, after a pause
 #   hold <step>                  the step; then, once its input ends, it waits for <plan>.release (at most 10 s)
+#   close-output <step>          the step; then, once its input ends, its stdout and stderr are closed before any hold
 #   last <step>                  closes its input, so nothing written after can reach it, and does the step; it then
 #                                exits as its input's end says, after any hold
 #   split <response>             its first 10 characters, a 0.5 s pause, then the rest
@@ -20,6 +21,7 @@
 
 plan="$FAKE_HELPER_PLAN"
 held=""
+output_closed_at_end=""
 
 with_id() {
     printf '%s\n' "$1" | /usr/bin/sed "s/@ID@/$id/g"
@@ -39,6 +41,10 @@ act() {
         "hold "*)
             held=yes
             act "${1#hold }"
+            ;;
+        "close-output "*)
+            output_closed_at_end=yes
+            act "${1#close-output }"
             ;;
         "last "*)
             # From /dev/null, its read loop ends at EOF, quietly.
@@ -90,6 +96,7 @@ while IFS= read -r line; do
     act "$(/usr/bin/sed -n "${step}p" "$plan")"
 done
 
+if [ -n "$output_closed_at_end" ]; then exec >/dev/null 2>&1; fi
 if [ -n "$held" ]; then
     waited=0
     while [ ! -f "$plan.release" ] && [ "$waited" -lt 100 ]; do
