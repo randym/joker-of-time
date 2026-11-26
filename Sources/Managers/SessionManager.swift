@@ -24,7 +24,6 @@ final class SessionManager: NSObject, ObservableObject {
 
     /// Dev and production must not share: each uses its own key so settings/user data never leak between builds.
     private static var lastKnownWorkingDayKey: String { AppEnvironment.isLocal ? "JOTLastKnownWorkingDay.Dev" : "JOTLastKnownWorkingDay" }
-    private static let nagInterval: TimeInterval = 15 * 60
     private static let startWorkRePromptInterval: TimeInterval = 15 * 60
 
     private var stopWorkPrompting = StopWorkPrompting()
@@ -203,15 +202,17 @@ final class SessionManager: NSObject, ObservableObject {
         AutomationController.shared.requestClockOut()
     }
 
-    /// Past the planned end, the prompt comes due again every 15 minutes until clocked out, as 1.1.0's nag.
+    /// Keep working, by its button or by the prompt's close button. Past the planned end the prompt comes due again
+    /// every 15 minutes until clocked out, as 1.1.0's nag, and no other sync prompts before the next.
     @objc private func stopWorkKeepWorking() {
         AppLogger.info("User: Stop Work — No, keep working")
         StatusItemManager.lastModalDismissTime = Date()
-        guard let plannedEnd = sessionState?.plannedEnd(workday: AppSettings.shared.workDuration),
-              Date() >= plannedEnd else { return }
+        let workday = AppSettings.shared.workDuration
+        guard stopWorkPrompting.keptWorking(state: sessionState, workday: workday, now: Date()) else { return }
         nagTimer?.invalidate()
         nagTimer = Timer.scheduledTimer(
-            timeInterval: Self.nagInterval, target: self, selector: #selector(stopWorkDue), userInfo: nil, repeats: true
+            timeInterval: StopWorkPrompting.nagInterval, target: self, selector: #selector(stopWorkDue), userInfo: nil,
+            repeats: true
         )
     }
 

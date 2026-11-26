@@ -41,10 +41,15 @@ protocol PromptContent {
     static var message: String { get }
     static var windowTitle: String { get }
     static var buttons: [any PromptButton.Type] { get }
+    /// The button the panel's close button stands for: closed by the user, the prompt is answered as that button
+    /// answers it. None by default, and the close only closes.
+    static var closeButton: (any PromptButton.Type)? { get }
     @MainActor static func present()
 }
 
 extension PromptContent {
+    static var closeButton: (any PromptButton.Type)? { nil }
+
     @MainActor
     static func present() {
         PromptPresenter.present(content: Self.self)
@@ -107,7 +112,10 @@ struct PromptView<Content: PromptContent>: View {
 @MainActor
 enum PromptPresenter {
     private static weak var currentPanel: NSPanel?
-    
+    /// The open panel's delegate, when its close button stands for a button: held here, as a window holds its delegate
+    /// weakly.
+    private static var closeAnswer: PromptCloseAnswer?
+
     /// Close the prompt panel if it is open. Call on main.
     static func closeIfOpen() {
         currentPanel?.close()
@@ -128,6 +136,8 @@ enum PromptPresenter {
         panel.level = NSWindow.Level.statusBar
         panel.hidesOnDeactivate = false
         panel.contentMinSize = NSSize(width: 420, height: 220)
+        closeAnswer = Content.closeButton.map(PromptCloseAnswer.init)
+        panel.delegate = closeAnswer
         currentPanel = panel
         
         let view = PromptView(content: content, detail: detail)
@@ -137,5 +147,23 @@ enum PromptPresenter {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
+    }
+}
+
+/// A prompt's close button, answered as the button it stands for.
+@MainActor
+private final class PromptCloseAnswer: NSObject, NSWindowDelegate {
+    private let button: any PromptButton.Type
+
+    init(_ button: any PromptButton.Type) {
+        self.button = button
+    }
+
+    /// Asked only when the user closes the panel (its close button, ⌘W), never when the presenter closes it for the
+    /// next prompt: only the user's close is an answer.
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        AppLogger.info("User: prompt closed by its close button")
+        NotificationCenter.default.post(name: button.notification, object: nil)
+        return true
     }
 }

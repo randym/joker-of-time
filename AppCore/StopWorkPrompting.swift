@@ -9,8 +9,14 @@ public enum StopWorkPrompt: Equatable {
 
 /// One stop-work prompt at a time, each decided on the state a sync just read. A value the app holds on main.
 public struct StopWorkPrompting {
+    /// Past the planned end, after Keep working, the prompt comes back by the nag this long after, and no other
+    /// sync's prompt comes before it.
+    public static let nagInterval: TimeInterval = 15 * 60
+
     private var stopWorkSyncPending = false
     private var lastDecidedState: SessionState?
+    /// The end of the nag's interval after Keep working: until then only the stop-work sync prompts.
+    private var quietUntil: Date?
 
     public init() {}
 
@@ -22,8 +28,18 @@ public struct StopWorkPrompting {
         return true
     }
 
+    /// Keep working was answered, by its button or by closing the prompt. Past the planned end it starts the nag's
+    /// interval, in which no sync but the stop-work sync prompts, and is true: the nag starts again, to prompt at its
+    /// end. Before the end, nothing: the planned end's own timer prompts.
+    public mutating func keptWorking(state: SessionState?, workday: TimeInterval, now: Date) -> Bool {
+        guard let plannedEnd = state?.plannedEnd(workday: workday), now >= plannedEnd else { return false }
+        quietUntil = now.addingTimeInterval(Self.nagInterval)
+        return true
+    }
+
     /// A sync ended, with the state its response carries: the prompt to show, if any. The stop-work sync's read decides
-    /// in any wording; another sync's only once the planned end has come, and never while the stop-work sync is pending.
+    /// in any wording; another sync's only once the planned end has come, never while the stop-work sync is pending,
+    /// and never in the nag's interval after Keep working.
     public mutating func syncEnded(
         _ source: SyncSource, state: SessionState?, workday: TimeInterval, now: Date
     ) -> StopWorkPrompt? {
@@ -31,7 +47,7 @@ public struct StopWorkPrompting {
             // Any end frees it: one that failed or was cancelled would otherwise hold back every due until the
             // credentials change or the app quits.
             stopWorkSyncPending = false
-        } else if stopWorkSyncPending {
+        } else if stopWorkSyncPending || isQuiet(at: now) {
             return nil
         }
         // A sync that joined another ends on the same read; the first to end decided it.
@@ -39,5 +55,10 @@ public struct StopWorkPrompting {
         lastDecidedState = state
         guard let prompt = state.stopWorkPrompt(workday: workday, now: now) else { return nil }
         return source == .stopWork || prompt != .early ? prompt : nil
+    }
+
+    private func isQuiet(at now: Date) -> Bool {
+        guard let quietUntil else { return false }
+        return now < quietUntil
     }
 }

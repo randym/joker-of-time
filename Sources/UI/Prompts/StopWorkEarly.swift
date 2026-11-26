@@ -28,4 +28,6 @@ struct StopWorkEarly: PromptContent {
     }
     
     static let buttons: [any PromptButton.Type] = [KeepWorkingButton.self, ClockOutButton.self]
+    /// Closed unanswered, the prompt is put away, not a clock-out: Keep working, which starts the nag again.
+    static let closeButton: (any PromptButton.Type)? = KeepWorkingButton.self
 }
