@@ -322,7 +322,7 @@ final class StatusItemManager: NSObject {
         return menu
     }
 
-    @objc private func openAbout() {
+    @objc func openAbout() {
         AppLogger.info("User: menu About")
         let session = SessionManager.shared
         let credentials = CredentialsManager.shared
@@ -356,7 +356,7 @@ final class StatusItemManager: NSObject {
         AutomationController.shared.requestResync(source: .manual)
     }
 
-    @objc private func openSettings() {
+    @objc func openSettings() {
         AppLogger.info("User: menu Settings")
         SettingsWindowController.shared.show()
     }
@@ -367,7 +367,7 @@ final class StatusItemManager: NSObject {
         SessionManager.shared.showTestAlert(kind)
     }
 
-    @objc private func quit() {
+    @objc func quit() {
         AppLogger.info("User: menu Quit")
         NSApplication.shared.terminate(nil)
     }

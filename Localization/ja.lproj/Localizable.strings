@@ -7,6 +7,16 @@
 "menu.settings" = "設定…";
 "menu.quit" = "終了";
 
+/* Main menu, while the app is regular */
+"main_menu.hide" = "隠す";
+"main_menu.edit" = "編集";
+"main_menu.undo" = "取り消す";
+"main_menu.redo" = "やり直す";
+"main_menu.cut" = "カット";
+"main_menu.copy" = "コピー";
+"main_menu.paste" = "ペースト";
+"main_menu.select_all" = "すべてを選択";
+
 /* Status / accessibility */
 "status.working" = "勤務中";
 "status.idle" = "待機中";

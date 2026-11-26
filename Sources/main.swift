@@ -1,73 +1,16 @@
-import SwiftUI
 import AppKit
 
-/// Runs the App the system can. Only macOS 15 and later can keep the Settings scene's window from being restored, and
-/// while the app runs from 13 that takes an App of its own: a scene builder's `if #available` takes no else.
+/// The app's entry, AppKit's: the delegate does everything at launch. No SwiftUI App: its lifecycle needs a scene, and
+/// a Settings scene is a second Settings window beside the controller's, whose close saves.
 @main
-enum JokerOfTimeLauncher {
+enum JokerOfTimeMain {
     @MainActor static func main() {
-        if #available(macOS 15.0, *) {
-            JokerOfTimeApp.main()
-        } else {
-            JokerOfTimeAppBeforeMacOS15.main()
+        let delegate = AppDelegate()
+        NSApplication.shared.delegate = delegate
+        // The application holds its delegate weakly.
+        withExtendedLifetime(delegate) {
+            NSApplication.shared.run()
         }
-    }
-}
-
-/// A Settings window an earlier build saved open isn't restored at launch.
-@available(macOS 15.0, *)
-struct JokerOfTimeApp: App {
-    @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
-
-    var body: some Scene {
-        SettingsScene()
-            .restorationBehavior(.disabled)
-    }
-}
-
-struct JokerOfTimeAppBeforeMacOS15: App {
-    @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
-
-    var body: some Scene {
-        SettingsScene()
-    }
-}
-
-/// The scene SwiftUI's App needs. Settings is the controller's window alone, whose close saves: the scene's own window
-/// reaches the screen only when macOS restores one an earlier build saved open, and closes as it appears. The app menu,
-/// on screen while the app is regular, opens the controller's window from its Settings item.
-struct SettingsScene: Scene {
-    var body: some Scene {
-        Settings {
-            ClosingItsWindow()
-        }
-        .commands {
-            CommandGroup(replacing: .appSettings) {
-                Button(L10n.string("menu.settings")) {
-                    SettingsWindowController.shared.show()
-                }
-                .keyboardShortcut(",")
-            }
-        }
-    }
-}
-
-/// Closes the window it is shown in.
-private struct ClosingItsWindow: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView {
-        WindowClosingView()
-    }
-
-    func updateNSView(_ view: NSView, context: Context) {}
-}
-
-private final class WindowClosingView: NSView {
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        // Called with none as the view leaves its window.
-        guard let window else { return }
-        // On main's next turn: not from inside the window's own setup.
-        DispatchQueue.main.async { window.close() }
     }
 }
 
@@ -107,6 +50,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         AppLogger.debug("Launch: applicationWillFinishLaunching entered")
+        NSApp.mainMenu = MainMenu.make()
         let args = ProcessInfo.processInfo.arguments.joined(separator: " ")
         let envKeys = Array(ProcessInfo.processInfo.environment.keys).sorted().joined(separator: ",")
         AppLogger.debug("Launch: args=\(args)")

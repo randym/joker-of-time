@@ -7,6 +7,16 @@
 "menu.settings" = "Settings…";
 "menu.quit" = "Quit";
 
+/* Main menu, while the app is regular */
+"main_menu.hide" = "Hide";
+"main_menu.edit" = "Edit";
+"main_menu.undo" = "Undo";
+"main_menu.redo" = "Redo";
+"main_menu.cut" = "Cut";
+"main_menu.copy" = "Copy";
+"main_menu.paste" = "Paste";
+"main_menu.select_all" = "Select All";
+
 /* Status / accessibility */
 "status.working" = "Working";
 "status.idle" = "Idle";
