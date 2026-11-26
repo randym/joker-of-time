@@ -32,6 +32,24 @@ struct HTMLPage {
         }
     }
 
+    /// The page's meta refresh as HTML reads its content: the whole seconds the browser waits (a fraction dropped),
+    /// then, after `;`, `,` or a space, the address it goes to, maybe after `URL=` and maybe in quotes, resolved against
+    /// the page's; the page's own when the content names none. Nil when the page has none, or its content can't be read
+    /// as one.
+    var refresh: (seconds: Int, address: URL)? {
+        let meta = everyElement.first { $0.tag == "meta" && $0.attribute("http-equiv")?.lowercased() == "refresh" }
+        guard let content = meta?.attribute("content"),
+              let delay = content.range(of: #"^\s*[0-9]+"#, options: .regularExpression),
+              let seconds = Int(content[delay].trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
+        let named = content[delay.upperBound...].replacingOccurrences(
+            of: #"^[0-9.]*[\s;,]*(url\s*=\s*)?["']?|["'].*"#, with: "",
+            options: [.regularExpression, .caseInsensitive]
+        ).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !named.isEmpty else { return (seconds, url) }
+        guard let address = URL(string: named, relativeTo: url) else { return nil }
+        return (seconds, address.absoluteURL)
+    }
+
     /// Every element, in document order: none when the markup couldn't be read.
     var everyElement: [HTMLElement] {
         guard let root = root else { return [] }

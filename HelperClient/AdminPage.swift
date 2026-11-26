@@ -1,7 +1,7 @@
 import Foundation
 
-/// A page the admin side served, told apart by the site's own names, with what the driver sends from it. The names are
-/// the site's, as its saved pages show them (mock-site/reference/).
+/// A page the admin side served, told apart by the site's own names, with what the driver sends from it and where it
+/// leads on to by itself. The names are the site's, as its saved pages show them (mock-site/reference/).
 struct AdminPage {
     enum Kind {
         /// A page that shows the timecard's table, and its rows, whatever else is on it.
@@ -16,6 +16,10 @@ struct AdminPage {
     let kind: Kind
     /// The timecard's own form as its button that turns to the previous period sends it.
     let previousPeriod: FormPost?
+    /// Where a page of no kind known sends the browser on at once, by a meta refresh of 0 seconds: a step, not a page,
+    /// which the driver follows as a browser does. A refresh after a wait shows its page to be read first (a notice, a
+    /// session's timeout), and one on a page known changes nothing of what that page is.
+    let leadsOnTo: URL?
 
     private static let dialogMessageClass = "htBlock-dialog_message"
     /// The site shows other dialogs: only this message is the session's end.
@@ -30,6 +34,7 @@ struct AdminPage {
         kind = Self.kind(of: page)
         previousPeriod = page.forms.first { $0.method == "POST" && $0.hasControl(named: Self.previousPeriodButton) }
             .map { FormPost(action: $0.action, fields: $0.submission(by: Self.previousPeriodButton)) }
+        leadsOnTo = Self.address(leadingOnFrom: page, of: kind)
     }
 
     /// Each mark a page's kind is read by, named, and whether the page has it: the log's line on each page shows them.
@@ -49,6 +54,11 @@ struct AdminPage {
         if isSessionExpired(page) { return .sessionExpired }
         if let form = page.forms.first(where: SignInForm.isOne) { return .signInForm(SignInForm(form)) }
         return .other
+    }
+
+    private static func address(leadingOnFrom page: HTMLPage, of kind: Kind) -> URL? {
+        guard case .other = kind, let refresh = page.refresh, refresh.seconds == 0 else { return nil }
+        return refresh.address
     }
 
     /// The session-expired dialog: its message in English, or any dialog on the page the site draws it on.

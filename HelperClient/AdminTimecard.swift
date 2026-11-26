@@ -1,10 +1,10 @@
 import Foundation
 
 /// The timecard, read on the admin side (requirements 11 to 15): signed in to with the account's credentials, on a
-/// connection made for one command, and reached only by what the site serves (its redirects and its forms), never by
-/// an address made here: the session may be carried in them. The sign-in lands on the timecard, and a later read asks
-/// for the address it landed at. After every hop it asks AdminPage what came and logs the page's structure; a page that
-/// ends the command unknown is kept for the user to look at.
+/// connection made for one command, and reached only by what the site serves (its redirects, its refreshes and its
+/// forms), never by an address made here: the session may be carried in them. The sign-in lands on the timecard, and a
+/// later read asks for the address it landed at. After every hop it asks AdminPage what came and logs the page's
+/// structure; a page that ends the command unknown is kept for the user to look at.
 final class AdminTimecard {
     /// What Safari asks for when it loads a page.
     private static let pageHeaders = ["Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"]
@@ -43,7 +43,7 @@ final class AdminTimecard {
     func readAgain() async throws -> [TimecardRow] {
         guard let last = last, let address = timecardAddress else { throw keptAsNotRead(.unexpectedAnswer) }
         let answer = try await connection.get(address, from: last.answer.url, headers: Self.pageHeaders)
-        return try rows(on: load(answer))
+        return try await rows(on: arrival(at: answer).page)
     }
 
     /// Reads the previous period by the last page's own form, as its button sends it.
@@ -52,7 +52,7 @@ final class AdminTimecard {
         let answer = try await connection.post(
             form.fields, to: form.action, from: last.answer.url, headers: Self.pageHeaders
         )
-        return try rows(on: load(answer))
+        return try await rows(on: arrival(at: answer).page)
     }
 
     /// Keeps the last answer read, as one the driver couldn't read, and logs where. A write that fails is logged, and
@@ -80,14 +80,15 @@ final class AdminTimecard {
 
     /// The form posted as served, by its own button, the account typed in: the timecard is expected. The site answers
     /// it 307, naming the host that checks the credentials and the timecard's address there, and it is posted there
-    /// again, as a browser follows a 307: the method and the body kept. Whether the real site signs in by that re-post
-    /// is not yet checked against it.
+    /// again, as a browser follows a 307: the method and the body kept. The real site answers that with a page that
+    /// leads on at once to the timecard.
     private func signIn(
         _ form: SignInForm, from page: URL, with credentials: HelperCredentials
     ) async throws -> [TimecardRow] {
         let fields = form.fields(login: credentials.login, password: credentials.password)
-        let answer = try await connection.post(fields, to: form.action, from: page, headers: Self.pageHeaders)
-        switch load(answer).kind {
+        let posted = try await connection.post(fields, to: form.action, from: page, headers: Self.pageHeaders)
+        let (answer, landing) = try await arrival(at: posted)
+        switch landing.kind {
         case .timecard(let rows):
             timecardAddress = answer.url
             return rows
@@ -107,6 +108,19 @@ final class AdminTimecard {
         case .signInForm, .sessionExpired: throw keptAsNotRead(.sessionEndedAfterSignIn)
         case .other: throw keptAsNotRead(.unexpectedAnswer)
         }
+    }
+
+    /// The page an answer brings where the timecard is expected: its own or, when it only leads on at once
+    /// (AdminPage.leadsOnTo), the page at that address, got as a browser follows it, from the answer's. One a hop, on
+    /// the redirect's rule: a page that leads on again, or to an address of no site configured, is the page it is, of
+    /// no kind known, and its hop ends on it.
+    private func arrival(
+        at answer: SiteConnection.Answer
+    ) async throws -> (answer: SiteConnection.Answer, page: AdminPage) {
+        let page = load(answer)
+        guard let next = page.leadsOnTo, site.allows(next) else { return (answer, page) }
+        let landed = try await connection.get(next, from: answer.url, headers: Self.pageHeaders)
+        return (landed, load(landed))
     }
 
     /// The failure of a step that ends the command unknown, the last answer kept: what the site served there is the

@@ -37,6 +37,8 @@ const FAULTS = [
   "admin-door-expired",
   "admin-sign-in-refused",
   "admin-sign-in-throttled",
+  "admin-refresh-foreign",
+  "admin-refresh-again",
   "admin-page-expired",
   "admin-page-unknown",
   "admin-form-served-back",

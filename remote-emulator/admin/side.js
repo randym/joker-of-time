@@ -6,9 +6,10 @@
  * s3.ta, so cookies are kept per host. Its post is answered 307 back to 127.0.0.1, at the timecard's address with the
  * session in it (a 32-character id and a random pair), as the real site's address bar shows it after a sign-in, and
  * must be posted there again: that check is the driver's reading of the 307 (a browser posts the same fields again),
- * not a record of the real site. The re-post is answered by the timecard, as the real site lands on it, and the
- * timecard is served again only at that address. Each page carries a new pair in its forms, and a form must carry the
- * latest: the real site may refuse a pair used twice. Each step is logged as "[remote-emulator] admin <step>".
+ * not a record of the real site. The re-post is answered as the real site answers it, by a frameset whose one content
+ * is a refresh at once to the timecard's address with a new pair; its GET lands on the timecard, which is served again
+ * only at that address. Each page carries a new pair in its forms, and a form must carry the latest: the real site may
+ * refuse a pair used twice. Each step is logged as "[remote-emulator] admin <step>".
  */
 const crypto = require("crypto");
 const fs = require("fs");
@@ -98,6 +99,13 @@ function newPair() {
   return session.pair;
 }
 
+// The timecard's address with the session in it and a new pair, as the real site's address bar shows it.
+function newTimecardAddress() {
+  const { key, value } = newPair();
+  const query = `page_id=${TIMECARD_PAGE_ID}&call_from=individual_view&date_selection_type=1&${key}=${value}`;
+  return `/admin/${session.id}?${query}`;
+}
+
 function menu() {
   const { key, value } = session.pair;
   const link = `/admin/${session.id}?page_id=${TIMECARD_PAGE_ID}&amp;${key}=${value}`;
@@ -160,33 +168,46 @@ async function signIn(request, response, port) {
     log("sign-in refused");
     return serveSignInForm(response, port, "ログインIDまたはパスワードが正しくありません。");
   }
-  session = { id: random(32), cookie: random(24), pair: null, signIn: fields.toString(), timecardAddress: null };
-  const { key, value } = newPair();
+  session = {
+    id: random(32), cookie: random(24), pair: null, signIn: fields.toString(), timecardAddress: null, landed: false,
+  };
   log("sign-in accepted");
   // As the real site: a 307 to the host that opens the session, at the timecard's address, so the browser posts the
   // same fields there again.
-  const query = `page_id=${TIMECARD_PAGE_ID}&call_from=individual_view&date_selection_type=1&${key}=${value}`;
-  const location = `http://127.0.0.1:${port}/admin/${session.id}?${query}`;
+  const location = `http://127.0.0.1:${port}${newTimecardAddress()}`;
   response.writeHead(307, { Location: location, "Cache-Control": "no-store" });
   response.end();
 }
 
-function signInPostedAgain(request, response, url, fields) {
+function signInPostedAgain(request, response, url, fields, port) {
   const { key, value } = session.pair;
   if (url.searchParams.get(key) !== value || fields.toString() !== session.signIn) {
     log("sign-in posted again refused");
     return serveExpired(request, response);
   }
   log("sign-in posted again accepted");
-  session.timecardAddress = url.pathname + url.search;
   response.setHeader("Set-Cookie", `admin_session=${session.cookie}; Path=/; HttpOnly`);
-  landOnTimecard(request, response);
+  serveFrameset(response, port);
 }
 
-// The page the sign-in lands on: the timecard, or the admin page's fault standing.
-function landOnTimecard(request, response) {
+// What the real site answers the re-post with: a frameset whose one content is a refresh at once to the timecard's
+// address with a new pair, which the browser follows with a GET. Under its fault, the refresh names a host the app was
+// not configured with, as the login address does under its own.
+function serveFrameset(response, port) {
+  session.timecardAddress = newTimecardAddress();
+  session.landed = false;
+  const foreign = state.read("fault").fault === "admin-refresh-foreign";
+  const address = foreign ? `https://127.0.0.2:${port}${session.timecardAddress}` : session.timecardAddress;
+  log("frameset");
+  serve(response, page("frameset", { address }));
+}
+
+// The page the sign-in's refresh lands on: the timecard, or the admin page's fault standing; under one, the frameset
+// again, its refresh a second one.
+function landOnTimecard(request, response, port) {
   const fault = state.read("fault").fault;
   log(`timecard${fault && fault.startsWith("admin-") ? ` (${fault})` : ""}`);
+  if (fault === "admin-refresh-again") return serveFrameset(response, port);
   if (fault === "admin-page-expired") return serveExpired(request, response);
   if (fault === "admin-page-unknown") return serve(response, page("unknown", {}));
   if (fault === "admin-timecard-held") return holdTimecard(response);
@@ -198,15 +219,20 @@ function landOnTimecard(request, response) {
   return serveTimecard(response, "current");
 }
 
-// A later read: the timecard again, served only at the address the sign-in landed at.
-function timecardAgain(request, response, url, port) {
+// A GET of the timecard, served only at the address the frameset's refresh named, with the session's cookie: the first
+// lands on it, a later read gets it again.
+function timecardAt(request, response, url, port) {
   if (cookie(request, "admin_session") !== session.cookie) {
     log("timecard without the session's cookie");
     return serveSignInForm(response, port);
   }
   if (url.pathname + url.search !== session.timecardAddress) {
-    log("timecard at an address not the sign-in's");
+    log("timecard at an address not the refresh's");
     return serveExpired(request, response);
+  }
+  if (!session.landed) {
+    session.landed = true;
+    return landOnTimecard(request, response, port);
   }
   log("timecard again");
   return serveTimecard(response, "current");
@@ -238,9 +264,9 @@ async function handle(request, response, port) {
     log("a session not open");
     return serveExpired(request, response);
   }
-  if (request.method === "GET") return timecardAgain(request, response, url, port);
+  if (request.method === "GET") return timecardAt(request, response, url, port);
   const fields = await readFields(request);
-  if (fields.has("login_id")) return signInPostedAgain(request, response, url, fields);
+  if (fields.has("login_id")) return signInPostedAgain(request, response, url, fields, port);
   return previousPeriod(request, response, fields, port);
 }
 

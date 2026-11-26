@@ -16,7 +16,6 @@ struct AdminPageShape: CustomStringConvertible {
         let elements = page.everyElement
         func first(_ tag: String) -> HTMLElement? { elements.first { $0.tag == tag } }
         let marks = AdminPage.marks(on: page).map { "\($0.name) \(Self.yesOrNo($0.found))" }
-        let refreshes = elements.contains(where: Self.isRefresh)
         let parts: [String] = [
             "parsed \(Self.yesOrNo(!elements.isEmpty)), \(elements.count) elements, \(bytes) bytes",
             "title \(Self.length(of: first("title")?.text))",
@@ -27,7 +26,7 @@ struct AdminPageShape: CustomStringConvertible {
             Self.forms(in: elements, on: page.url),
             Self.links(page.links),
             Self.scripts(in: elements),
-            "meta refresh \(Self.yesOrNo(refreshes))",
+            "meta refresh \(Self.yesOrNo(page.refresh != nil))",
         ]
         description = parts.joined(separator: "; ")
     }
@@ -88,10 +87,6 @@ struct AdminPageShape: CustomStringConvertible {
             $0.range(of: #"location(\.href)?\s*=[^=]|location\.(replace|assign)\("#, options: .regularExpression) != nil
         }
         return "scripts \(scripts.count) (submit \(yesOrNo(submits)), location \(yesOrNo(setsLocation)))"
-    }
-
-    private static func isRefresh(_ element: HTMLElement) -> Bool {
-        element.tag == "meta" && element.attribute("http-equiv")?.lowercased() == "refresh"
     }
 
     private static func yesOrNo(_ flag: Bool) -> String {

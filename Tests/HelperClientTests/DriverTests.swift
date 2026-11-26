@@ -4,9 +4,9 @@ import XCTest
 /// The HTTP driver against the mock King of Time: each command over the wire, as the site answers.
 final class DriverTests: RemoteEmulatorTestCase {
     /// A sync signs in to the admin form and reads today's row on the page the sign-in lands on: the form found past
-    /// the redirect to the login host, its cookie kept for that host, and the 307 posted again to the host that opens
-    /// the session, which answers with the timecard; nothing more is asked for. A hop missed, and every sync is signed
-    /// out.
+    /// the redirect to the login host, its cookie kept for that host, the 307 posted again to the host that opens the
+    /// session, and the refresh that answer leads on by followed to the timecard; nothing more is asked for. A hop
+    /// missed, and no sync reads the timecard.
     func testASyncSignsInToTheAdminFormAndReadsTodaysRow() async throws {
         try mockState("timecard", "clocked-in", "09:00")
         let (driver, _) = driver()
@@ -36,8 +36,8 @@ final class DriverTests: RemoteEmulatorTestCase {
         guard case .ok(_?) = synced else { return XCTFail("\(synced)") }
     }
 
-    /// A clock-in is punched once, and confirmed by the timecard read after it at the address the sign-in landed at,
-    /// the site's own: the mock serves the timecard again nowhere else.
+    /// A clock-in is punched once, and confirmed by the timecard read after it at the address the sign-in's refresh led
+    /// to, the site's own: the mock serves the timecard again nowhere else, the 307's address included.
     func testAClockInIsPunchedAndConfirmed() async throws {
         try mockState("timecard", "working-not-clocked-in")
         let (driver, _) = driver()
@@ -180,6 +180,25 @@ final class DriverTests: RemoteEmulatorTestCase {
         XCTAssertEqual(mockSaid("admin sign-in accepted") + mockSaid("admin sign-in refused"), 0)
     }
 
+    /// A refresh the driver doesn't follow ends the command unknown, and the page that carries it is kept: a second one
+    /// in a hop, as refreshes could lead on without end, and one to a host the site was not configured with, as it
+    /// would carry the session's address there. The kept page is the only record of where it led.
+    func testARefreshNotFollowedEndsTheCommandUnknownWithItsPageKept() async throws {
+        for (fault, hop) in [("admin-refresh-again", "GET"), ("admin-refresh-foreign", "POST")] {
+            try mockState("fault", fault)
+            let (driver, logged) = driver()
+            _ = await driver.answer(.authenticate, with: Self.credentials)
+            let answer = await driver.answer(.command(.sync), with: Self.credentials)
+
+            XCTAssertEqual(answer, .failed(.unknown, nil), fault)
+            XCTAssertEqual(logged.all.filter { $0.hasPrefix("the admin answer not read is kept in ") }.count, 1, fault)
+            let kept = try String(contentsOf: Self.unrecognisedAnswerFile, encoding: .utf8)
+            XCTAssertTrue(kept.hasPrefix("<!-- \(hop) 127.0.0.1: 200 -->\n"), fault)
+            XCTAssertTrue(kept.contains("Frameset//EN"), fault)
+        }
+        XCTAssertEqual(mockSaid("admin frameset"), 3, "the second refresh not followed: two framesets, then one")
+    }
+
     /// A redirect answering the punch is not followed: a 307 would post the punch again, and a punch is never resent.
     /// It may have landed: punch_unconfirmed.
     func testARedirectAnsweringThePunchIsNotFollowed() async throws {
@@ -216,7 +235,8 @@ final class DriverTests: RemoteEmulatorTestCase {
     /// its own or after an escaped & (&amp;, &#38;, &#038;, &#X26; or \u0026), a value holding = or a nested query,
     /// any input's value in any quotes or none (a page may echo the login), a csrf token's meta. A folder named admin
     /// under another is no session's, and script code is no address, so nothing in either changes. One line in the log
-    /// names the file.
+    /// names the file. The page's own refresh waits five minutes, so it is not followed: a page that waits is there to
+    /// be read.
     func testAnUnknownAdminPageIsKeptWithItsSessionRedacted() async throws {
         try mockState("fault", "admin-page-unknown")
         let (driver, logged) = driver()
@@ -236,7 +256,7 @@ final class DriverTests: RemoteEmulatorTestCase {
             page.replacingOccurrences(of: secret, with: "redacted")
         }
         let kept = try String(contentsOf: Self.unrecognisedAnswerFile, encoding: .utf8)
-        XCTAssertEqual(kept, "<!-- POST 127.0.0.1: 200 -->\n" + redacted)
+        XCTAssertEqual(kept, "<!-- GET 127.0.0.1: 200 -->\n" + redacted)
         XCTAssertEqual(logged.all.filter { $0.hasPrefix("the admin answer not read is kept in ") }.count, 1)
     }
 

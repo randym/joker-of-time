@@ -98,16 +98,16 @@ final class HTTPSiteDriver: SiteDriver {
     }
 
     /// The most HTTP requests each request sends, each within its bound, which the queue's deadlines are sized from:
-    /// the sign-in 1, the gateway's; a sync 3, the check, the admin address and the sign-in form's post (its 307
-    /// followed in the same request), which lands on the timecard; a clock-in 5, a sync's 3, the punch and the timecard
-    /// after it; a clock-out 7, a clock-in's and the previous period before and after the punch. A step added to
-    /// `carryOut` changes its count.
+    /// the sign-in 1, the gateway's; a sync 4, the check, the admin address, the sign-in form's post (its 307 followed
+    /// in the same request) and the timecard its answer leads on to; a clock-in 7, a sync's 4, the punch, and the
+    /// timecard after it, which may lead on once; a clock-out 11, a clock-in's and the previous period before and after
+    /// the punch, each of which may lead on once. A step added to `carryOut` changes its count.
     static func mostRequests(for request: DriverRequest) -> Int {
         switch request {
         case .authenticate: return 1
-        case .command(.sync): return 3
-        case .command(.clockIn): return 5
-        case .command(.clockOut): return 7
+        case .command(.sync): return 4
+        case .command(.clockIn): return 7
+        case .command(.clockOut): return 11
         }
     }
 
