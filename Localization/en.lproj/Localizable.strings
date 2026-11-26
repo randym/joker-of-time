@@ -81,6 +81,8 @@
 "stop_work.critical.message" = "You've hit your planned limit. Clock out.";
 
 "stop_work.over.message" = "You're over your planned hours. Clock out.";
+"stop_work.over.by_hours_minutes" = "Over by %ldh %ldm";
+"stop_work.over.by_minutes" = "Over by %ldm";
 
 "stop_work.early.title" = "Clock out?";
 "stop_work.early.message" = "You have not met your scheduled working hours. Clock out anyway?";

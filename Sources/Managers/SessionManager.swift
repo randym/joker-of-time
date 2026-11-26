@@ -149,7 +149,7 @@ final class SessionManager: NSObject, ObservableObject {
         switch prompt {
         case .early: StopWorkEarly.present()
         case .onTime: StopWorkOnTime.present()
-        case .late: StopWorkLate.present()
+        case .late(let over): StopWorkLate.present(over: over)
         }
     }
 
@@ -240,7 +240,7 @@ final class SessionManager: NSObject, ObservableObject {
         case stopWorkEarlyPrompt
         /// Clock-out dialog when workday time is just met ("You have reached your planned work limit").
         case stopWorkMetLimitPrompt
-        /// Clock-out dialog when over planned hours / 15 min nag ("You are 0h 15m over...").
+        /// Clock-out dialog when over planned hours / 15 min nag, with a sample amount ("Over by 1h 20m").
         case stopWorkOverLimitPrompt
         /// A punch the sync after it didn't show, with a sample timecard line.
         case punchUnconfirmed
@@ -260,7 +260,7 @@ final class SessionManager: NSObject, ObservableObject {
         case .startWorkPrompt: StartWork.present()
         case .stopWorkEarlyPrompt: StopWorkEarly.present()
         case .stopWorkMetLimitPrompt: StopWorkOnTime.present()
-        case .stopWorkOverLimitPrompt: StopWorkLate.present()
+        case .stopWorkOverLimitPrompt: StopWorkLate.present(over: .hoursAndMinutes(hours: 1, minutes: 20))
         case .punchUnconfirmed:
             PromptPresenter.present(
                 content: PunchUnconfirmed.self, detail: L10n.string("alert.punch_unconfirmed.timecard", "09:00", "—")
@@ -294,7 +294,7 @@ final class SessionManager: NSObject, ObservableObject {
         case .startWork: StartWork.present()
         case .stopWorkEarly: StopWorkEarly.present()
         case .stopWorkOnTime: StopWorkOnTime.present()
-        case .stopWorkLate: StopWorkLate.present()
+        case .stopWorkLate: StopWorkLate.present(over: .hoursAndMinutes(hours: 1, minutes: 20))
         case .alreadyClockedIn: AlreadyClockedIn.present()
         case .alreadyClockedOut: AlreadyClockedOut.present()
         case .notClockedIn: NotClockedIn.present()

@@ -1,10 +1,23 @@
 import Foundation
 
-/// The stop-work prompt's three wordings, by where the planned end falls.
+/// The stop-work prompt's three wordings, by where the planned end falls; a late one with how far past it.
 public enum StopWorkPrompt: Equatable {
     case early
     case onTime
-    case late
+    case late(over: TimeOver?)
+}
+
+/// How far past the planned end, as the late prompt says it: whole minutes, rounded down, under an hour in minutes
+/// alone. None under a minute, which would read as not over at all.
+public enum TimeOver: Equatable {
+    case minutes(Int)
+    case hoursAndMinutes(hours: Int, minutes: Int)
+
+    init?(from plannedEnd: Date, to now: Date) {
+        let minutes = Int(now.timeIntervalSince(plannedEnd) / 60)
+        guard minutes > 0 else { return nil }
+        self = minutes < 60 ? .minutes(minutes) : .hoursAndMinutes(hours: minutes / 60, minutes: minutes % 60)
+    }
 }
 
 /// One stop-work prompt at a time, each decided on the state a sync just read. A value the app holds on main.

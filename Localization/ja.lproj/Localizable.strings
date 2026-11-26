@@ -84,6 +84,8 @@
 "stop_work.critical.title" = "終わり。";
 "stop_work.critical.message" = "予定時間に到達しました。退勤しましょう。";
 "stop_work.over.message" = "予定時間をオーバーしています。退勤しましょう。";
+"stop_work.over.by_hours_minutes" = "超過時間: %ld時間%ld分";
+"stop_work.over.by_minutes" = "超過時間: %ld分";
 "stop_work.early.title" = "退勤しますか？";
 "stop_work.early.message" = "予定の労働時間に達していません。今、退勤しますか？";
 "stop_work.confirm.title" = "退勤しますか？";

@@ -29,7 +29,7 @@ final class StopWorkTests: XCTestCase {
         _ = prompting.promptDue()
         XCTAssertNil(end(&prompting, .stopWork, .success(Timecards.timecard())), "not clocked in: no prompt")
         _ = prompting.promptDue()
-        XCTAssertEqual(end(&prompting, .stopWork, .success(clockedIn)), .late)
+        XCTAssertEqual(end(&prompting, .stopWork, .success(clockedIn)), .late(over: .minutes(30)))
     }
 
     func testOnlyTheStopWorkSyncsReadPromptsBeforeThePlannedEnd() {
@@ -53,7 +53,7 @@ final class StopWorkTests: XCTestCase {
     func testAnotherSyncPromptsFromItsOwnReadOnceThePlannedEndHasComeAndNeverWhileTheStopWorkSyncIsPending() {
         var prompting = StopWorkPrompting()
         let later = Timecards.timecard(in: "09:00", syncedAt: "2026-11-24T09:30:00.000Z")
-        XCTAssertEqual(end(&prompting, .wake, .success(later)), .late)
+        XCTAssertEqual(end(&prompting, .wake, .success(later)), .late(over: .minutes(30)))
         XCTAssertTrue(prompting.promptDue(), "it asked for no sync of its own")
         let meanwhile = Timecards.timecard(in: "09:00", syncedAt: "2026-11-24T09:31:00.000Z")
         XCTAssertNil(end(&prompting, .manual, .success(meanwhile)), "the stop-work sync is pending")
@@ -68,7 +68,8 @@ final class StopWorkTests: XCTestCase {
         let state = SessionState(clockedIn, calendar: Timecards.tokyo)
         XCTAssertFalse(prompting.keptWorking(state: state, workday: workday, now: Timecards.at(24, 17, 59)))
         let wake = Timecards.timecard(in: "09:00", syncedAt: "2026-11-24T09:30:00.000Z")
-        XCTAssertEqual(end(&prompting, .wake, .success(wake)), .late, "Keep working before the end held nothing back")
+        let before = "Keep working before the end held nothing back"
+        XCTAssertEqual(end(&prompting, .wake, .success(wake)), .late(over: .minutes(30)), before)
 
         XCTAssertTrue(prompting.keptWorking(state: state, workday: workday, now: evening), "the nag starts again")
         let manual = Timecards.timecard(in: "09:00", syncedAt: "2026-11-24T09:44:59.000Z")
@@ -76,13 +77,26 @@ final class StopWorkTests: XCTestCase {
         XCTAssertNil(end(&prompting, .manual, .success(manual), at: lastQuietSecond), "inside the 15 minutes")
         XCTAssertTrue(prompting.promptDue())
         let nagsEnd = evening.addingTimeInterval(StopWorkPrompting.nagInterval)
-        XCTAssertEqual(end(&prompting, .stopWork, .success(clockedIn), at: nagsEnd), .late, "the nag's sync")
+        let nagsSync = end(&prompting, .stopWork, .success(clockedIn), at: nagsEnd)
+        XCTAssertEqual(nagsSync, .late(over: .minutes(45)), "the nag's sync")
     }
 
     func testASyncJoinedToTheStopWorkSyncDecidesNothingOnTheSameRead() {
         var prompting = StopWorkPrompting()
         _ = prompting.promptDue()
-        XCTAssertEqual(end(&prompting, .stopWork, .success(clockedIn)), .late)
+        XCTAssertEqual(end(&prompting, .stopWork, .success(clockedIn)), .late(over: .minutes(30)))
         XCTAssertNil(end(&prompting, .wake, .success(clockedIn)))
+    }
+
+    /// How far over the late prompt says: whole minutes rounded down, under an hour in minutes alone, from an hour in
+    /// hours and minutes, and nothing under a minute, which would read as not over at all. Rounded up, the prompt
+    /// says a minute more than the timecard's times give.
+    func testHowFarOverIsInWholeMinutesRoundedDownAndUnderAnHourInMinutesAlone() {
+        let plannedEnd = Timecards.at(24, 18, 0)
+        let over = { (seconds: TimeInterval) in TimeOver(from: plannedEnd, to: plannedEnd.addingTimeInterval(seconds)) }
+        XCTAssertNil(over(59))
+        XCTAssertEqual(over(25 * 60 + 59), .minutes(25))
+        XCTAssertEqual(over(60 * 60), .hoursAndMinutes(hours: 1, minutes: 0))
+        XCTAssertEqual(over(80 * 60 + 59), .hoursAndMinutes(hours: 1, minutes: 20))
     }
 }

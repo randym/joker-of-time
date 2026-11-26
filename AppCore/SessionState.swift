@@ -41,7 +41,7 @@ public struct SessionState: Equatable {
     /// so on time is unreachable in practice.
     public func stopWorkPrompt(workday: TimeInterval, now: Date) -> StopWorkPrompt? {
         guard let plannedEnd = plannedEnd(workday: workday) else { return nil }
-        if now > plannedEnd { return .late }
+        if now > plannedEnd { return .late(over: TimeOver(from: plannedEnd, to: now)) }
         if now == plannedEnd { return .onTime }
         return .early
     }
