@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import SwiftUI
 import AppCore
@@ -33,8 +34,8 @@ struct StopWorkLate: PromptContent {
     static let closeButton: (any PromptButton.Type)? = KeepWorkingButton.self
 
     /// Shown with how far past the planned end the sync that decided it read, when it is a minute or more.
-    @MainActor
-    static func present(over: TimeOver?, showing: PromptShowing = .asked) {
+    @MainActor @discardableResult
+    static func present(over: TimeOver?, showing: PromptShowing = .asked) -> NSPanel {
         PromptPresenter.present(content: Self.self, detail: over.map(overLine), showing: showing)
     }
 

@@ -98,41 +98,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             self, selector: #selector(connectivityChanged(_:)), name: NetworkMonitor.connectivityDidChangeNotification,
             object: nil
         )
-
-        // Screenshot mode: listen for menu, About window, and dialog trigger notifications
-        let distributed = DistributedNotificationCenter.default()
-        distributed.addObserver(
-            self, selector: #selector(showScreenshotMenu), name: Notification.Name("JokerOfTimeShowScreenshotMenu"),
-            object: nil
-        )
-        distributed.addObserver(
-            self, selector: #selector(showScreenshotAbout), name: Notification.Name("JokerOfTimeShowScreenshotAbout"),
-            object: nil
-        )
-        distributed.addObserver(
-            self, selector: #selector(showScreenshotDialog(_:)),
-            name: Notification.Name("JokerOfTimeShowScreenshotDialog"), object: nil
-        )
-    }
-
-    @objc private func showScreenshotMenu() {
-        guard ScreenshotMode.isOn else { return }
-        StatusItemManager.shared.showMenuForScreenshot()
-    }
-
-    @objc private func showScreenshotAbout() {
-        guard ScreenshotMode.isOn else { return }
-        StatusItemManager.shared.showAboutForScreenshot()
-    }
-
-    @objc private func showScreenshotDialog(_ notification: Notification) {
-        guard ScreenshotMode.isOn else { return }
-        guard let dialogKindString = notification.userInfo?["dialogKind"] as? String,
-              let dialogKind = SessionManager.ScreenshotDialogKind(rawValue: dialogKindString) else {
-            return
+        if ScreenshotMode.isOn {
+            ScreenshotController.shared.start()
         }
-        NSApp.activate(ignoringOtherApps: true)
-        SessionManager.shared.showScreenshotDialog(dialogKind)
     }
 
     /// The Mac woke: a sync, its checks deciding whether it can run.

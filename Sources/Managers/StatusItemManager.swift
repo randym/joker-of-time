@@ -240,19 +240,6 @@ final class StatusItemManager: NSObject {
             in: button
         )
     }
-    
-    /// Screenshot mode: programmatically show menu for screenshot capture
-    func showMenuForScreenshot() {
-        guard ScreenshotMode.isOn else { return }
-        guard let button = statusItem?.button else { return }
-        let menu = buildMenu()
-        menu.appearance = NSApp.appearance
-        menu.popUp(
-            positioning: nil,
-            at: NSPoint(x: -10, y: button.bounds.height + 10),
-            in: button
-        )
-    }
 
     private func buildMenu() -> NSMenu {
         let session = SessionManager.shared
@@ -331,9 +318,15 @@ final class StatusItemManager: NSObject {
 
     @objc func openAbout() {
         AppLogger.info("User: menu About")
+        showAbout()
+    }
+
+    /// About, with the session's status, the recorder's host and the login stored; answers its window.
+    @discardableResult
+    func showAbout() -> NSWindow {
         let session = SessionManager.shared
         let credentials = CredentialsManager.shared
-        AboutWindowController.shared.show(
+        return AboutWindowController.shared.show(
             status: session.aboutStatusText,
             host: Self.aboutHost,
             username: credentials.hasStoredCredentials ? credentials.username : nil
@@ -345,12 +338,6 @@ final class StatusItemManager: NSObject {
         guard !ScreenshotMode.isOn else { return "recorder.example" }
         let recorder = SiteAddresses.bundled.recorder
         return recorder.host.map { host in recorder.port.map { "\(host):\($0)" } ?? host } ?? "—"
-    }
-
-    /// Screenshot mode: programmatically show About window for screenshot capture
-    func showAboutForScreenshot() {
-        guard ScreenshotMode.isOn else { return }
-        openAbout()
     }
 
     @objc private func clockIn() {

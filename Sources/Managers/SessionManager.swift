@@ -274,44 +274,4 @@ final class SessionManager: NSObject, ObservableObject {
             )
         }
     }
-
-    // MARK: - Screenshot mode (production-compatible)
-
-    /// Screenshot dialog kinds that can be triggered for screenshot capture.
-    enum ScreenshotDialogKind: String, CaseIterable {
-        case startWork = "start-work"
-        case stopWorkEarly = "stop-work-early"
-        case stopWorkOnTime = "stop-work-on-time"
-        case stopWorkLate = "stop-work-late"
-        case alreadyClockedIn = "already-clocked-in"
-        case alreadyClockedOut = "already-clocked-out"
-        case notClockedIn = "not-clocked-in"
-        case cannotClockOut = "cannot-clock-out"
-        case credentialsRequired = "credentials-required"
-        case loginFailed = "login-failed"
-        case networkOffline = "network-offline"
-        case cannotReachSite = "cannot-reach-site"
-        case somethingWentWrong = "something-went-wrong"
-    }
-
-    /// Show a dialog for screenshot capture, as a sample: its answers go nowhere. Works in production when screenshot
-    /// mode is enabled.
-    func showScreenshotDialog(_ kind: ScreenshotDialogKind) {
-        guard ScreenshotMode.isOn else { return }
-        switch kind {
-        case .startWork: PromptPresenter.present(content: StartWork.self, showing: .sample)
-        case .stopWorkEarly: PromptPresenter.present(content: StopWorkEarly.self, showing: .sample)
-        case .stopWorkOnTime: PromptPresenter.present(content: StopWorkOnTime.self, showing: .sample)
-        case .stopWorkLate: StopWorkLate.present(over: .hoursAndMinutes(hours: 1, minutes: 20), showing: .sample)
-        case .alreadyClockedIn: PromptPresenter.present(content: AlreadyClockedIn.self, showing: .sample)
-        case .alreadyClockedOut: PromptPresenter.present(content: AlreadyClockedOut.self, showing: .sample)
-        case .notClockedIn: PromptPresenter.present(content: NotClockedIn.self, showing: .sample)
-        case .cannotClockOut: PromptPresenter.present(content: CannotClockOut.self, showing: .sample)
-        case .credentialsRequired: PromptPresenter.present(content: CredentialsRequired.self, showing: .sample)
-        case .loginFailed: PromptPresenter.present(content: LoginFailed.self, showing: .sample)
-        case .networkOffline: PromptPresenter.present(content: NetworkOffline.self, showing: .sample)
-        case .cannotReachSite: PromptPresenter.present(content: CannotReachSite.self, showing: .sample)
-        case .somethingWentWrong: PromptPresenter.present(content: SomethingWentWrong.self, showing: .sample)
-        }
-    }
 }

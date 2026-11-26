@@ -126,10 +126,11 @@ enum PromptPresenter {
     
     /// Present a prompt with the given content, closing the one open first: one prompt at a time. A sample, from the
     /// Develop menu or a screenshot launch, is no prompt the session asked: its buttons and its close answer nothing.
-    /// Call on main.
+    /// Answers the panel. Call on main.
+    @discardableResult
     static func present<Content: PromptContent>(
         content: Content.Type, detail: String? = nil, showing: PromptShowing = .asked
-    ) {
+    ) -> NSPanel {
         closeIfOpen()
         let panel = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: 420, height: 220),
@@ -153,6 +154,7 @@ enum PromptPresenter {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
+        return panel
     }
 }
 

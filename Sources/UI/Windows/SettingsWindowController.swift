@@ -10,6 +10,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, ObservableObje
     /// Set when Settings is shown for the credentials; the view focuses the login field as it appears, or at once when
     /// already open, and clears it.
     @Published var credentialsFocusPending = false
+    /// Set when Settings is shown for a screenshot of its Language setting; the view scrolls to it as it appears, or at
+    /// once when already open, and clears it.
+    @Published var languageScrollPending = false
 
     /// Current credentials field content, and whether a read that succeeded filled the login. Updated by SettingsView so
     /// we can save on close only when changed.
@@ -29,15 +32,19 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, ObservableObje
         currentLoginFromRead = loginFromRead
     }
 
-    func show(focusingCredentials: Bool = false) {
+    @discardableResult
+    func show(focusingCredentials: Bool = false, scrollingToLanguage: Bool = false) -> NSWindow {
         if focusingCredentials {
             credentialsFocusPending = true
+        }
+        if scrollingToLanguage {
+            languageScrollPending = true
         }
         if let w = window {
             NSApp.setActivationPolicy(.regular)
             w.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
-            return
+            return w
         }
 
         let hosting = NSHostingController(rootView: SettingsView())
@@ -57,6 +64,12 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, ObservableObje
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
+        return window
+    }
+
+    /// Closes Settings as its Close button does, its save and sync with it.
+    func close() {
+        window?.close()
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {

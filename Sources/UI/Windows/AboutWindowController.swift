@@ -9,11 +9,12 @@ final class AboutWindowController {
 
     private init() {}
 
-    func show(status: String, host: String, username: String?) {
+    @discardableResult
+    func show(status: String, host: String, username: String?) -> NSPanel {
         if let panel, panel.isVisible {
             panel.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
-            return
+            return panel
         }
         self.panel = nil
 
@@ -39,5 +40,10 @@ final class AboutWindowController {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
+        return panel
+    }
+
+    func close() {
+        panel?.close()
     }
 }
