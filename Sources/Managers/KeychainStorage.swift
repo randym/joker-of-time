@@ -58,7 +58,7 @@ struct KeychainStorage: CredentialStorage {
             AppLogger.error("Credentials: Keychain save failed (status=\(status))")
             throw Self.writeRefused
         }
-        AppLogger.debug("Credentials: saved for user \(credentials.login)")
+        AppLogger.verbose("Credentials: saved for user \(credentials.login)")
     }
 
     func update(login: String, password: String) throws(CredentialStorageFailure) {
@@ -68,7 +68,7 @@ struct KeychainStorage: CredentialStorage {
             AppLogger.error("Credentials: Keychain save failed (status=\(status))")
             throw Self.writeRefused
         }
-        AppLogger.debug("Credentials: saved for user \(login)")
+        AppLogger.verbose("Credentials: saved for user \(login)")
     }
 
     func writeBrowserID(_ browserID: String) throws(CredentialStorageFailure) {

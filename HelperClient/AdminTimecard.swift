@@ -14,9 +14,10 @@ final class AdminTimecard {
 
     /// A connection of its own, with cookies of its own: one left from an earlier command could turn the sign-in
     /// form's address into a signed-in page.
-    init(site: SiteAddresses, bound: TimeInterval) {
+    /// - Parameter log: the driver's, for each hop's line.
+    init(site: SiteAddresses, bound: TimeInterval, log: @escaping @Sendable (HelperLogLevel, String) -> Void) {
         self.site = site
-        connection = SiteConnection(site: site, bound: bound)
+        connection = SiteConnection(site: site, bound: bound, log: log)
     }
 
     /// Signs in to the admin form with the credentials, and reads the timecard by the menu's link.

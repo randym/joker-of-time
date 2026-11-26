@@ -33,8 +33,8 @@ final class AppSettings: ObservableObject {
 
     @Published var workdayHours: Double
     @Published var runOnLogin: Bool
-    /// Minimum log level to emit. Default: none in production, verbose in local. AppLogger reads it from any thread, so
-    /// it is held under a lock; Settings sets it on main.
+    /// The most verbose level AppLogger writes, in LogLevel's order: info in production, which stores no level; verbose
+    /// by default in local. AppLogger reads it from any thread, so it is held under a lock; Settings sets it on main.
     var logLevel: LogLevel {
         get {
             logLevelLock.lock()
@@ -59,7 +59,7 @@ final class AppSettings: ObservableObject {
     private static let defaultWorkdayHours: Double = 9
     private static let defaultRunOnLogin: Bool = true
     private static let defaultLogLevelDev: LogLevel = .verbose
-    private static let defaultLogLevelProd: LogLevel = .none
+    private static let defaultLogLevelProd: LogLevel = .info
 
     private init() {
         let defaults = UserDefaults.standard

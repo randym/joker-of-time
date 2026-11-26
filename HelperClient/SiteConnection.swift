@@ -3,7 +3,8 @@ import Foundation
 /// The one way to the site: a request sent and its answer read, on a URLSession of its own (cookies in memory, taken
 /// from every host the flow crosses, nothing cached), ended with it. Nothing is sent, a redirect's target included, to
 /// an address the site's rule refuses. A transport error and a status of 400 or more come back as a SiteFailure, an
-/// answer as text.
+/// answer as text. Each hop is logged at info by its method and host, with its status or its failure, and each redirect
+/// with its target's host and whether it was followed: never a path or a query, which may carry the session, nor a form.
 final class SiteConnection {
     /// An answer: where it came from, after any redirect, and its body decoded.
     struct Answer {
@@ -27,10 +28,14 @@ final class SiteConnection {
 
     private let site: SiteAddresses
     private let session: URLSession
+    private let log: @Sendable (HelperLogLevel, String) -> Void
 
-    /// - Parameter bound: each request's longest run, its redirects included.
-    init(site: SiteAddresses, bound: TimeInterval) {
+    /// - Parameters:
+    ///   - bound: each request's longest run, its redirects included.
+    ///   - log: the driver's, for each hop's line.
+    init(site: SiteAddresses, bound: TimeInterval, log: @escaping @Sendable (HelperLogLevel, String) -> Void) {
         self.site = site
+        self.log = log
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieAcceptPolicy = .always
         configuration.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
@@ -73,15 +78,19 @@ final class SiteConnection {
         for (name, value) in Self.browserHeaders.merging(headers, uniquingKeysWith: { $1 }) {
             request.setValue(value, forHTTPHeaderField: name)
         }
-        let redirects = RedirectGuard(site: site, follows: followingRedirects)
+        let redirects = RedirectGuard(site: site, follows: followingRedirects, sending: request, log: log)
         let (bytes, response): (URLSession.AsyncBytes, URLResponse)
         do {
             (bytes, response) = try await session.bytes(for: request, delegate: redirects)
         } catch {
-            throw Self.failure(for: error)
+            let failure = Self.failure(for: error)
+            log(.info, "\(redirects.hopInFlight): \(failure)")
+            throw failure
         }
+        // The answer is the redirect refused, which its guard logged.
         if redirects.refusedOne { throw followingRedirects ? SiteFailure.insecureURL : SiteFailure.unexpectedAnswer }
         guard let answer = response as? HTTPURLResponse else { throw SiteFailure.unexpectedAnswer }
+        log(.info, "\(redirects.hopInFlight): \(answer.statusCode)")
         try Self.check(answer.statusCode)
         guard let body = try await Self.body(of: bytes),
               let text = String(data: body, encoding: Self.encoding(named: answer.textEncodingName)) else {
@@ -152,16 +161,24 @@ final class SiteConnection {
 }
 
 /// Follows a redirect only for a request that follows any, and only to an address the site's rule allows: a 307
-/// carries the request on, the password or the punch with it.
+/// carries the request on, the password or the punch with it. Logs each redirect, and keeps the hop in flight for the
+/// connection's line on its answer: a redirect followed is a request of its own, maybe by another method.
 private final class RedirectGuard: NSObject, URLSessionTaskDelegate {
     private let site: SiteAddresses
     private let follows: Bool
+    private let log: @Sendable (HelperLogLevel, String) -> Void
     private let lock = NSLock()
     private var refused = false
+    private var hop: String
 
-    init(site: SiteAddresses, follows: Bool) {
+    init(
+        site: SiteAddresses, follows: Bool, sending request: URLRequest,
+        log: @escaping @Sendable (HelperLogLevel, String) -> Void
+    ) {
         self.site = site
         self.follows = follows
+        self.log = log
+        hop = request.hopName
     }
 
     /// Whether it refused one, its request's answer then being the redirect itself.
@@ -171,6 +188,13 @@ private final class RedirectGuard: NSObject, URLSessionTaskDelegate {
         return refused
     }
 
+    /// The request in flight, as the log names it: the one sent, or the redirect followed last.
+    var hopInFlight: String {
+        lock.lock()
+        defer { lock.unlock() }
+        return hop
+    }
+
     func urlSession(
         _ session: URLSession,
         task: URLSessionTask,
@@ -178,13 +202,33 @@ private final class RedirectGuard: NSObject, URLSessionTaskDelegate {
         newRequest request: URLRequest,
         completionHandler: @escaping (URLRequest?) -> Void
     ) {
-        guard follows, let target = request.url, site.allows(target) else {
+        let redirect = "\(hopInFlight): \(response.statusCode), to \(request.url?.host ?? "no host")"
+        if let refusal = refusal(of: request) {
             lock.lock()
             refused = true
             lock.unlock()
+            log(.info, "\(redirect), refused: \(refusal)")
             completionHandler(nil)
             return
         }
+        lock.lock()
+        hop = request.hopName
+        lock.unlock()
+        log(.info, "\(redirect), followed")
         completionHandler(request)
+    }
+
+    /// Why the redirect is not followed, as the log says it; nil when it is.
+    private func refusal(of redirect: URLRequest) -> String? {
+        guard follows else { return "this request follows no redirect" }
+        guard let target = redirect.url, site.allows(target) else { return SiteFailure.insecureURL.description }
+        return nil
+    }
+}
+
+private extension URLRequest {
+    /// Its method and its address's host: nothing of a path or a query, which may carry the session.
+    var hopName: String {
+        "\(httpMethod ?? "GET") \(url?.host ?? "no host")"
     }
 }

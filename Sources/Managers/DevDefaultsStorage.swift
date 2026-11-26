@@ -26,7 +26,7 @@ struct DevDefaultsStorage: CredentialStorage {
         let defaults = UserDefaults.standard
         defaults.set(login, forKey: Self.loginKey)
         defaults.set(password, forKey: Self.passwordKey)
-        AppLogger.debug("Credentials: saved to dev store for user \(login)")
+        AppLogger.verbose("Credentials: saved to dev store for user \(login)")
     }
 
     func writeBrowserID(_ browserID: String) {

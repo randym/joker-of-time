@@ -37,9 +37,10 @@ final class RecorderGateway {
     private let connection: SiteConnection
     private var account: RecorderAccount?
 
-    init(site: SiteAddresses, bound: TimeInterval) {
+    /// - Parameter log: the driver's, for each hop's line.
+    init(site: SiteAddresses, bound: TimeInterval, log: @escaping @Sendable (HelperLogLevel, String) -> Void) {
         self.site = site
-        connection = SiteConnection(site: site, bound: bound)
+        connection = SiteConnection(site: site, bound: bound, log: log)
     }
 
     func signIn(with credentials: HelperCredentials) async throws {

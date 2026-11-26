@@ -16,11 +16,11 @@ final class HTTPSiteDriver: SiteDriver {
         self.site = site
         self.bound = bound
         self.log = log
-        gateway = RecorderGateway(site: site, bound: bound)
+        gateway = RecorderGateway(site: site, bound: bound, log: log)
     }
 
     func answer(_ request: DriverRequest, with credentials: HelperCredentials) async -> DriverAnswer {
-        var run = CommandRun(credentials: credentials, admin: AdminTimecard(site: site, bound: bound))
+        var run = CommandRun(credentials: credentials, admin: AdminTimecard(site: site, bound: bound, log: log))
         do {
             try await carryOut(request, &run)
             return .ok(run.read?.today)
