@@ -82,6 +82,7 @@ final class AutomationController: NSObject {
     private func turnEnded(_ outcome: HelperOutcome, heardBy ask: CommandAsk, callers: [CommandAsk]) {
         guard ask.isFirst(of: callers), numbering.isCurrent(ask) else { return }
         AppLogger.info("Command: asks \(callers.map(\.number)) ended: \(outcome)")
+        if let read = outcome.keychainRead { CredentialsManager.shared.record(read) }
         carryOut(CommandAsk.response(to: callers, after: outcome, calendar: .current), answering: callers)
     }
 

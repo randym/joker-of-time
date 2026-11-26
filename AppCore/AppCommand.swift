@@ -124,7 +124,7 @@ extension AppCommand {
     /// turn couldn't read is told as the checks tell it: the same failure, met a moment later.
     private func notice(after outcome: HelperOutcome) -> Notice? {
         if outcome == .credentialsRefused, !isUsersOwn { return nil }
-        if outcome == .credentialsUnreadable { return notice(after: CheckFailure.keychainFailed) }
+        if case .credentialsUnreadable = outcome { return notice(after: CheckFailure.keychainFailed) }
         return Notice(after: outcome)
     }
 
@@ -180,5 +180,12 @@ extension HelperOutcome {
         case .credentialsRequired, .credentialsRefused, .credentialsUnreadable, .stateUnknown, .cancelled:
             return nil
         }
+    }
+
+    /// The turn's own read of the store, for the app to record as it records the checks': carried only when it failed,
+    /// with its message.
+    public var keychainRead: KeychainRead? {
+        guard case .credentialsUnreadable(let message) = self else { return nil }
+        return .failed(message: message)
     }
 }

@@ -4,10 +4,11 @@ import XCTest
 
 /// A read of the store that fails at a turn's start is the keychain's failure, as the checks meet it.
 final class CredentialsReadFailureTests: XCTestCase {
-    /// The turn sends nothing, and every command answers it as it answers the checks' keychain failure: LoginFailed, or
-    /// nothing after a wake or the network's return. Taken for none stored, it put up CredentialsRequired, asking the
-    /// user for credentials that are stored while the keychain refused to read them; a provider handing the queue
-    /// credentials or nothing can't tell the two apart.
+    /// The turn sends nothing, its outcome keeps the store's message for the app to record as the checks' read, and
+    /// every command answers it as it answers the checks' keychain failure: LoginFailed, or nothing after a wake or the
+    /// network's return. Taken for none stored, it put up CredentialsRequired, asking the user for credentials that
+    /// are stored while the keychain refused to read them; a provider handing the queue credentials or nothing can't
+    /// tell the two apart.
     func testAReadThatFailsAtTheTurnsStartEndsTheCommandAsTheKeychainFailureAndSendsNothing() throws {
         let storage = InMemoryCredentialStorage(
             item: CredentialItem(login: "employee-1", password: "first-password", browserID: "browser-1")
@@ -31,6 +32,7 @@ final class CredentialsReadFailureTests: XCTestCase {
         wait(for: [clockInAnswered], timeout: 5)
 
         let outcome = try XCTUnwrap(clockInOutcome)
+        XCTAssertEqual(outcome.keychainRead, .failed(message: InMemoryCredentialStorage.readRefused.message))
         for command in SyncSource.allCases.map(AppCommand.sync) + [.clockIn, .clockOut] {
             XCTAssertEqual(
                 command.response(after: outcome, retriesSoFar: 0, calendar: Timecards.tokyo),

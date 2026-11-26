@@ -14,8 +14,8 @@ public enum HelperOutcome: Equatable {
     indirect case punchUnconfirmed(Timecard?, followUpSync: HelperOutcome)
     /// No credentials are stored, so nothing was sent.
     case credentialsRequired
-    /// The caller's store couldn't be read, so nothing was sent.
-    case credentialsUnreadable
+    /// The caller's store couldn't be read, so nothing was sent. Carries the store's message, the one Settings shows.
+    case credentialsUnreadable(message: String)
     /// The site refused these credentials before, so nothing was sent: nothing signs in until they are saved again or
     /// cleared (stop()).
     case credentialsRefused

@@ -86,8 +86,8 @@ struct HelperTurn<Caller> {
             return signsInFirst ? signIn(with: credentials) : sendCommand(with: credentials)
         case .noneStored:
             return .end(.credentialsRequired, owesSync: false)
-        case .failed:
-            return .end(.credentialsUnreadable, owesSync: false)
+        case .failed(let message):
+            return .end(.credentialsUnreadable(message: message), owesSync: false)
         }
     }
 
