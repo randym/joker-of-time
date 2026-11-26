@@ -84,6 +84,13 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, ObservableObje
     /// Closes Settings as the user's close does and relaunches once that close's save has finished: a quit with
     /// Settings open closes no window, and the login and password typed there would be lost.
     func restart() {
+        // A screenshot launch is never relaunched: opened again without the capture's arguments, the build would come
+        // up as the user's app, reading their settings, syncing with their credentials and registering itself as
+        // their login item.
+        guard !ScreenshotMode.isOn else {
+            AppLogger.info("Settings: Restart now not taken: a screenshot launch is never relaunched")
+            return
+        }
         restartOnClose = true
         window?.close()
     }
