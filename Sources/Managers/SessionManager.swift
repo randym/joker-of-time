@@ -145,6 +145,12 @@ final class SessionManager: NSObject, ObservableObject {
         AutomationController.shared.requestResync(source: .stopWork)
     }
 
+    /// The nag fired: the interval after Keep working is over, whatever the clock says, and the prompt comes due.
+    @objc private func nagFired() {
+        stopWorkPrompting.nagFired()
+        stopWorkDue()
+    }
+
     private func present(_ prompt: StopWorkPrompt) {
         switch prompt {
         case .early: StopWorkEarly.present()
@@ -211,7 +217,7 @@ final class SessionManager: NSObject, ObservableObject {
         guard stopWorkPrompting.keptWorking(state: sessionState, workday: workday, now: Date()) else { return }
         nagTimer?.invalidate()
         nagTimer = Timer.scheduledTimer(
-            timeInterval: StopWorkPrompting.nagInterval, target: self, selector: #selector(stopWorkDue), userInfo: nil,
+            timeInterval: StopWorkPrompting.nagInterval, target: self, selector: #selector(nagFired), userInfo: nil,
             repeats: true
         )
     }
