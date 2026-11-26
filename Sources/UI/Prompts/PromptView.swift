@@ -122,8 +122,9 @@ enum PromptPresenter {
         currentPanel = nil
     }
     
-    /// Present a prompt with the given content, closing the one open first: one prompt at a time. Call on main.
-    static func present<Content: PromptContent>(content: Content.Type, detail: String? = nil) {
+    /// Present a prompt with the given content, closing the one open first: one prompt at a time. A sample, from the
+    /// Develop menu or screenshot mode, is no prompt the session asked, so its close answers nothing. Call on main.
+    static func present<Content: PromptContent>(content: Content.Type, detail: String? = nil, asSample: Bool = false) {
         closeIfOpen()
         let panel = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: 420, height: 220),
@@ -136,7 +137,7 @@ enum PromptPresenter {
         panel.level = NSWindow.Level.statusBar
         panel.hidesOnDeactivate = false
         panel.contentMinSize = NSSize(width: 420, height: 220)
-        closeAnswer = Content.closeButton.map(PromptCloseAnswer.init)
+        closeAnswer = asSample ? nil : Content.closeButton.map(PromptCloseAnswer.init)
         panel.delegate = closeAnswer
         currentPanel = panel
         

@@ -258,9 +258,10 @@ final class SessionManager: NSObject, ObservableObject {
         case .guardClockOutNotClockedIn: NotClockedIn.present()
         case .guardClockOutAlreadyClockedOut: AlreadyClockedOut.present()
         case .startWorkPrompt: StartWork.present()
-        case .stopWorkEarlyPrompt: StopWorkEarly.present()
-        case .stopWorkMetLimitPrompt: StopWorkOnTime.present()
-        case .stopWorkOverLimitPrompt: StopWorkLate.present(over: .hoursAndMinutes(hours: 1, minutes: 20))
+        case .stopWorkEarlyPrompt: PromptPresenter.present(content: StopWorkEarly.self, asSample: true)
+        case .stopWorkMetLimitPrompt: PromptPresenter.present(content: StopWorkOnTime.self, asSample: true)
+        case .stopWorkOverLimitPrompt:
+            StopWorkLate.present(over: .hoursAndMinutes(hours: 1, minutes: 20), asSample: true)
         case .punchUnconfirmed:
             PromptPresenter.present(
                 content: PunchUnconfirmed.self, detail: L10n.string("alert.punch_unconfirmed.timecard", "09:00", "—")
@@ -292,9 +293,9 @@ final class SessionManager: NSObject, ObservableObject {
         guard UserDefaults.standard.bool(forKey: "JokerOfTimeScreenshotMode") else { return }
         switch kind {
         case .startWork: StartWork.present()
-        case .stopWorkEarly: StopWorkEarly.present()
-        case .stopWorkOnTime: StopWorkOnTime.present()
-        case .stopWorkLate: StopWorkLate.present(over: .hoursAndMinutes(hours: 1, minutes: 20))
+        case .stopWorkEarly: PromptPresenter.present(content: StopWorkEarly.self, asSample: true)
+        case .stopWorkOnTime: PromptPresenter.present(content: StopWorkOnTime.self, asSample: true)
+        case .stopWorkLate: StopWorkLate.present(over: .hoursAndMinutes(hours: 1, minutes: 20), asSample: true)
         case .alreadyClockedIn: AlreadyClockedIn.present()
         case .alreadyClockedOut: AlreadyClockedOut.present()
         case .notClockedIn: NotClockedIn.present()

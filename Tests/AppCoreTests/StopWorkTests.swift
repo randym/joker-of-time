@@ -59,11 +59,12 @@ final class StopWorkTests: XCTestCase {
         XCTAssertNil(end(&prompting, .manual, .success(meanwhile)), "the stop-work sync is pending")
     }
 
-    /// Keep working past the planned end, by its button or by closing the prompt, holds back every other sync's prompt
-    /// for the nag's 15 minutes and starts the nag again, whose stop-work sync at their end prompts; before the end it
-    /// does neither, and a later sync prompts as with no Keep working. A sync prompting inside them puts the prompt
-    /// back on the user's screen minutes after they answered it.
-    func testKeepWorkingPastThePlannedEndHoldsBackEveryOtherSyncsPromptUntilTheNagsSync() {
+    /// Keep working past the planned end, by its button or by closing the prompt, holds back every sync's prompt for
+    /// the nag's 15 minutes, a stop-work sync's too (the nag's asked before the answer, or a change of hours'), and
+    /// starts the nag again, whose sync at their end prompts; before the end it does neither, and a later sync prompts
+    /// as with no Keep working. A sync prompting inside them puts the prompt back on the user's screen moments after
+    /// they answered it.
+    func testKeepWorkingPastThePlannedEndHoldsBackEverySyncsPromptUntilTheNagsSync() {
         var prompting = StopWorkPrompting()
         let state = SessionState(clockedIn, calendar: Timecards.tokyo)
         XCTAssertFalse(prompting.keptWorking(state: state, workday: workday, now: Timecards.at(24, 17, 59)))
@@ -72,10 +73,12 @@ final class StopWorkTests: XCTestCase {
         XCTAssertEqual(end(&prompting, .wake, .success(wake)), .late(over: .minutes(30)), before)
 
         XCTAssertTrue(prompting.keptWorking(state: state, workday: workday, now: evening), "the nag starts again")
-        let manual = Timecards.timecard(in: "09:00", syncedAt: "2026-11-24T09:44:59.000Z")
+        let inside = Timecards.timecard(in: "09:00", syncedAt: "2026-11-24T09:44:59.000Z")
         let lastQuietSecond = evening.addingTimeInterval(StopWorkPrompting.nagInterval - 1)
-        XCTAssertNil(end(&prompting, .manual, .success(manual), at: lastQuietSecond), "inside the 15 minutes")
-        XCTAssertTrue(prompting.promptDue())
+        XCTAssertNil(end(&prompting, .manual, .success(inside), at: lastQuietSecond), "a menu sync inside them")
+        _ = prompting.promptDue()
+        XCTAssertNil(end(&prompting, .stopWork, .success(inside), at: lastQuietSecond), "a stop-work sync inside them")
+        XCTAssertTrue(prompting.promptDue(), "the held stop-work sync's end freed the nag's")
         let nagsEnd = evening.addingTimeInterval(StopWorkPrompting.nagInterval)
         let nagsSync = end(&prompting, .stopWork, .success(clockedIn), at: nagsEnd)
         XCTAssertEqual(nagsSync, .late(over: .minutes(45)), "the nag's sync")
