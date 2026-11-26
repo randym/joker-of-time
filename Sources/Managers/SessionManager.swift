@@ -32,9 +32,16 @@ final class SessionManager: NSObject, ObservableObject {
     private var startWorkRePromptTimer: Timer?
 
     private override init() {
-        lastKnownIsWorkingDay = UserDefaults.standard.object(forKey: Self.lastKnownWorkingDayKey) as? Bool
+        lastKnownIsWorkingDay = Self.savedLastKnownIsWorkingDay()
         super.init()
         observePrompts()
+    }
+
+    /// The day type the user's app last read; none in a screenshot launch: its images are published, and About's status
+    /// would show the user's day.
+    private static func savedLastKnownIsWorkingDay() -> Bool? {
+        guard !ScreenshotMode.isOn else { return nil }
+        return UserDefaults.standard.object(forKey: lastKnownWorkingDayKey) as? Bool
     }
 
     /// Rich status for About dialog: working day + clock state (from last time card fetch).
