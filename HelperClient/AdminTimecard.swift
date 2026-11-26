@@ -43,7 +43,7 @@ final class AdminTimecard {
     func readAgain() async throws -> [TimecardRow] {
         guard let last = last, let address = timecardAddress else { throw keptAsNotRead(.unexpectedAnswer) }
         let answer = try await connection.get(address, from: last.answer.url, headers: Self.pageHeaders)
-        return try await rows(on: arrival(at: answer).page)
+        return try await rows(on: arrival(from: load(answer), of: answer).page)
     }
 
     /// Reads the previous period by the last page's own form, as its button sends it.
@@ -52,7 +52,7 @@ final class AdminTimecard {
         let answer = try await connection.post(
             form.fields, to: form.action, from: last.answer.url, headers: Self.pageHeaders
         )
-        return try await rows(on: arrival(at: answer).page)
+        return try await rows(on: arrival(from: load(answer), of: answer).page)
     }
 
     /// Keeps the last answer read, as one the driver couldn't read, and logs where. A write that fails is logged, and
@@ -87,17 +87,15 @@ final class AdminTimecard {
     ) async throws -> [TimecardRow] {
         let fields = form.fields(login: credentials.login, password: credentials.password)
         let posted = try await connection.post(fields, to: form.action, from: page, headers: Self.pageHeaders)
-        let (answer, landing) = try await arrival(at: posted)
-        switch landing.kind {
-        case .timecard(let rows):
-            timecardAddress = answer.url
-            return rows
-        // The form back after our own post is a refusal, whatever it says: one missed would post the password again
-        // at every sync, which may lock the account; whether the form does is not checked against the real site.
-        case .signInForm: throw SiteFailure.signInRefused
-        case .sessionExpired: throw keptAsNotRead(.sessionEndedAfterSignIn)
-        case .other: throw keptAsNotRead(.unexpectedAnswer)
-        }
+        let answered = load(posted)
+        // Only the form back in answer to our own post is a refusal, whatever it says: one missed would post the
+        // password again at every sync, which may lock the account; whether the form does is not checked against the
+        // real site. The form where its refresh leads comes after the post was taken: the session's end, not a refusal.
+        if case .signInForm = answered.kind { throw SiteFailure.signInRefused }
+        let (answer, landing) = try await arrival(from: answered, of: posted)
+        let timecardRows = try rows(on: landing)
+        timecardAddress = answer.url
+        return timecardRows
     }
 
     /// A page where the timecard is expected after the sign-in: its rows. The sign-in form or the session-expired page
@@ -110,14 +108,13 @@ final class AdminTimecard {
         }
     }
 
-    /// The page an answer brings where the timecard is expected: its own or, when it only leads on at once
-    /// (AdminPage.leadsOnTo), the page at that address, got as a browser follows it, from the answer's. One a hop, on
-    /// the redirect's rule: a page that leads on again, or to an address of no site configured, is the page it is, of
-    /// no kind known, and its hop ends on it.
+    /// The page an answer brings where the timecard is expected, given the answer's own: that page or, when it only
+    /// leads on at once (AdminPage.leadsOnTo), the page at that address, got as a browser follows it, from the
+    /// answer's. One a hop, on the redirect's rule: a page that leads on again, or to an address of no site configured,
+    /// is the page it is, of no kind known, and its hop ends on it.
     private func arrival(
-        at answer: SiteConnection.Answer
+        from page: AdminPage, of answer: SiteConnection.Answer
     ) async throws -> (answer: SiteConnection.Answer, page: AdminPage) {
-        let page = load(answer)
         guard let next = page.leadsOnTo, site.allows(next) else { return (answer, page) }
         let landed = try await connection.get(next, from: answer.url, headers: Self.pageHeaders)
         return (landed, load(landed))

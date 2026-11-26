@@ -107,10 +107,11 @@ final class DriverTests: RemoteEmulatorTestCase {
     }
 
     /// The admin side signed out after the command's own sign-in post ends the command unknown, and the recorder's
-    /// session stays: its session-expired page where the sign-in lands, or its sign-in form where the previous period
-    /// is read. A sign-in asked would sign in again and send the command again, the password posted to the admin form a
-    /// second time in it, and the form locks an account after failures. Each page is kept, as every unknown end's is:
-    /// what the site served there is the only record of why.
+    /// session stays: its session-expired page or its sign-in form where the sign-in lands, or its sign-in form where
+    /// the previous period is read. A sign-in asked would sign in again and send the command again, the password posted
+    /// to the admin form a second time in it, and the form locks an account after failures; a refusal would tell the
+    /// user a password the site took is wrong, and send nothing until they reset it. Each page is kept, as every
+    /// unknown end's is: what the site served there is the only record of why.
     func testAnAdminPageSignedOutAfterTheSignInPostEndsTheCommandUnknown() throws {
         try mockState("timecard", "working-not-clocked-in")
         try mockState("yesterday", "22:00")
@@ -126,16 +127,19 @@ final class DriverTests: RemoteEmulatorTestCase {
         try mockState("fault", "admin-page-expired")
         XCTAssertEqual(outcome(of: .sync, on: queue), .failed(.unknown, nil), "the session-expired page at the landing")
         XCTAssertEqual(kept(), 1, "the session-expired page at the landing kept")
+        try mockState("fault", "admin-page-sign-in-form")
+        XCTAssertEqual(outcome(of: .sync, on: queue), .failed(.unknown, nil), "the sign-in form at the landing")
+        XCTAssertEqual(kept(), 2, "the sign-in form at the landing kept")
         try mockState("fault", "admin-form-served-back")
         let clockOut = outcome(of: .clockOut, on: queue)
-        XCTAssertEqual(kept(), 2, "the sign-in form at the previous period kept")
+        XCTAssertEqual(kept(), 3, "the sign-in form at the previous period kept")
 
         guard case .failed(.unknown, _)? = clockOut else {
             return XCTFail("the sign-in form at the previous period: \(String(describing: clockOut))")
         }
         XCTAssertEqual(mockSaid("admin previous period (admin-form-served-back)"), 1)
         XCTAssertEqual(mockSaid("gateway punch"), 0)
-        XCTAssertEqual(mockSaid("admin sign-in accepted"), 3, "the admin form posted once a command")
+        XCTAssertEqual(mockSaid("admin sign-in accepted"), 4, "the admin form posted once a command")
         XCTAssertEqual(mockSaid("gateway sign-in"), 1, "the recorder's sign-in kept")
     }
 

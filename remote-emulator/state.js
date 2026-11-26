@@ -41,6 +41,7 @@ const FAULTS = [
   "admin-refresh-again",
   "admin-page-expired",
   "admin-page-unknown",
+  "admin-page-sign-in-form",
   "admin-form-served-back",
   "admin-timecard-404",
   "admin-timecard-held",

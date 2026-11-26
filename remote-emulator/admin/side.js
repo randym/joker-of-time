@@ -210,6 +210,7 @@ function landOnTimecard(request, response, port) {
   if (fault === "admin-refresh-again") return serveFrameset(response, port);
   if (fault === "admin-page-expired") return serveExpired(request, response);
   if (fault === "admin-page-unknown") return serve(response, page("unknown", {}));
+  if (fault === "admin-page-sign-in-form") return serveSignInForm(response, port);
   if (fault === "admin-timecard-held") return holdTimecard(response);
   if (fault === "admin-timecard-oversized") return serveTimecard(response, "current", state.read("fault").paddingBytes);
   if (fault === "admin-timecard-404") {
