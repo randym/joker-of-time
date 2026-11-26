@@ -27,7 +27,7 @@ public final class HelperQueue<Caller>: @unchecked Sendable {
 
     private let stateQueue = DispatchQueue(label: "HelperClient.HelperQueue")
     private let makeDriver: () -> SiteDriver
-    private let credentials: () -> HelperCredentials?
+    private let credentials: () -> CredentialsRead
     private let timings: HelperTimings
     private let log: @Sendable (HelperLogLevel, String) -> Void
     private let onEvent: (HelperEvent) -> Void
@@ -55,7 +55,7 @@ public final class HelperQueue<Caller>: @unchecked Sendable {
     ///   - onEvent: called on main.
     init(
         makeDriver: @escaping () -> SiteDriver,
-        credentials: @escaping () -> HelperCredentials?,
+        credentials: @escaping () -> CredentialsRead,
         timings: HelperTimings,
         log: @escaping @Sendable (HelperLogLevel, String) -> Void,
         onEvent: @escaping (HelperEvent) -> Void
@@ -234,7 +234,7 @@ public final class HelperQueue<Caller>: @unchecked Sendable {
         }
     }
 
-    private func credentialsLoaded(_ loaded: HelperCredentials?, forTurn number: Int) {
+    private func credentialsLoaded(_ loaded: CredentialsRead, forTurn number: Int) {
         dispatchPrecondition(condition: .onQueue(stateQueue))
         guard turn?.number == number else { return }
         deliver(advanceTurn { $0.credentialsLoaded(loaded) })
@@ -273,7 +273,7 @@ extension HelperQueue {
     ///   - onEvent: called on main.
     public convenience init(
         site: SiteAddresses,
-        credentials: @escaping () -> HelperCredentials?,
+        credentials: @escaping () -> CredentialsRead,
         log: @escaping @Sendable (HelperLogLevel, String) -> Void,
         onEvent: @escaping (HelperEvent) -> Void
     ) {
@@ -283,7 +283,7 @@ extension HelperQueue {
     convenience init(
         site: SiteAddresses,
         timings: HelperTimings,
-        credentials: @escaping () -> HelperCredentials?,
+        credentials: @escaping () -> CredentialsRead,
         log: @escaping @Sendable (HelperLogLevel, String) -> Void,
         onEvent: @escaping (HelperEvent) -> Void
     ) {

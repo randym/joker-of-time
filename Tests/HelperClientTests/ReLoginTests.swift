@@ -7,7 +7,7 @@ final class ReLoginTests: FakeDriverTestCase {
     /// None stored: credentials required, and nothing is sent. The user is asked for their credentials
     /// (CredentialsRequired) instead of being told a sign-in failed.
     func testNoneStoredIsCredentialsRequiredAndSendsNothing() {
-        startQueue(plan: [], credentials: { nil })
+        startQueue(plan: [], credentials: { .noneStored })
         let clockIn = ask(.clockIn)
         wait(for: [clockIn], timeout: 5)
         letRun(for: 0.3)

@@ -50,7 +50,7 @@ class FakeDriverTestCase: XCTestCase {
     func startQueue(
         plan steps: [Step],
         timings: HelperTimings = .quick,
-        credentials: @escaping () -> HelperCredentials? = { FakeDriverTestCase.storedCredentials }
+        credentials: @escaping () -> CredentialsRead = { .stored(FakeDriverTestCase.storedCredentials) }
     ) {
         let script = Script(steps)
         self.script = script

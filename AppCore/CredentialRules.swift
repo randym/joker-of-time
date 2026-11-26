@@ -1,13 +1,7 @@
 import Foundation
 import HelperClient
 
-/// What a read of the stored credentials found.
-public enum CredentialsRead {
-    case stored(HelperCredentials)
-    case noneStored
-    /// The message is the one Settings shows.
-    case failed(message: String)
-
+extension CredentialsRead {
     public var keychainRead: KeychainRead {
         switch self {
         case .stored(let credentials): return .stored(login: credentials.login)

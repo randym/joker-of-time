@@ -107,7 +107,9 @@ final class DriverTests: RemoteEmulatorTestCase {
     /// sign in again and send the command again, the password posted to the admin form a second time in it, and the
     /// form locks an account after failures.
     func testAnAdminPageSignedOutAfterTheSignInPostEndsTheCommandUnknown() throws {
-        let queue = HelperQueue<String>(site: site, credentials: { Self.credentials }, log: { _, _ in }, onEvent: { _ in })
+        let queue = HelperQueue<String>(
+            site: site, credentials: { .stored(Self.credentials) }, log: { _, _ in }, onEvent: { _ in }
+        )
         defer { queue.stop() }
         guard case .success? = outcome(of: .sync, on: queue) else { return XCTFail("the first sync") }
         for fault in ["admin-page-expired", "admin-form-served-back"] {
@@ -189,7 +191,7 @@ final class DriverTests: RemoteEmulatorTestCase {
         try mockState("fault", "admin-timecard-held")
         let queue = HelperQueue<String>(
             site: site, timings: HelperTimings(httpRequest: 30, authenticate: 5, sync: 5, clock: 1.5),
-            credentials: { Self.credentials }, log: { _, _ in }, onEvent: { _ in }
+            credentials: { .stored(Self.credentials) }, log: { _, _ in }, onEvent: { _ in }
         )
         defer { queue.stop() }
         let heard = outcome(of: .clockIn, on: queue)

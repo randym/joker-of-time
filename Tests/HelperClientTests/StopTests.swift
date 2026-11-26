@@ -36,7 +36,7 @@ final class StopTests: FakeDriverTestCase {
         startQueue(plan: [], credentials: {
             loading.fulfill()
             release.wait()
-            return FakeDriverTestCase.storedCredentials
+            return .stored(FakeDriverTestCase.storedCredentials)
         })
         let clockIn = ask(.clockIn)
         wait(for: [loading], timeout: 5)

@@ -120,9 +120,11 @@ extension AppCommand {
     }
 
     /// The outcome's notice, but a refusal held from before only for the user's own ask: the command that met the
-    /// refusal told it, and each sync the app asks for would tell it again until the credentials are fixed.
+    /// refusal told it, and each sync the app asks for would tell it again until the credentials are fixed. A store the
+    /// turn couldn't read is told as the checks tell it: the same failure, met a moment later.
     private func notice(after outcome: HelperOutcome) -> Notice? {
         if outcome == .credentialsRefused, !isUsersOwn { return nil }
+        if outcome == .credentialsUnreadable { return notice(after: CheckFailure.keychainFailed) }
         return Notice(after: outcome)
     }
 
@@ -152,7 +154,8 @@ extension HelperOutcome {
             return .failed(code, nil)
         case .punchUnconfirmed(let own, let followUpSync):
             return .punchUnconfirmed(own, followUpSync: followUpSync.answered(readPlaced: false))
-        case .success(.none), .failed(_, .none), .credentialsRequired, .credentialsRefused, .stateUnknown, .cancelled:
+        case .success(.none), .failed(_, .none), .credentialsRequired, .credentialsRefused, .credentialsUnreadable,
+             .stateUnknown, .cancelled:
             return self
         }
     }
@@ -174,7 +177,7 @@ extension HelperOutcome {
             return timecard
         case .punchUnconfirmed(_, let followUpSync):
             return followUpSync.read
-        case .credentialsRequired, .credentialsRefused, .stateUnknown, .cancelled:
+        case .credentialsRequired, .credentialsRefused, .credentialsUnreadable, .stateUnknown, .cancelled:
             return nil
         }
     }

@@ -19,7 +19,7 @@ final class AutomationController: NSObject {
     private override init() {
         queue = HelperQueue(
             site: .bundled,
-            credentials: { @Sendable in CredentialStore.shared.read().credentials },
+            credentials: { @Sendable in CredentialStore.shared.read() },
             log: { AutomationController.log($0, $1) },
             onEvent: { SessionManager.shared.queueReported($0) }
         )

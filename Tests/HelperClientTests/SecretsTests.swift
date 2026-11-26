@@ -35,7 +35,8 @@ final class SecretsInTheLogTests: RemoteEmulatorTestCase {
         try mockState("timecard", "working-not-clocked-in")
         let logged = Lines()
         let queue = HelperQueue<String>(
-            site: site, credentials: { Self.credentials }, log: { _, line in logged.append(line) }, onEvent: { _ in }
+            site: site, credentials: { .stored(Self.credentials) }, log: { _, line in logged.append(line) },
+            onEvent: { _ in }
         )
         let answered = expectation(description: "clock-in answered")
         var heard: HelperOutcome?

@@ -14,6 +14,8 @@ public enum HelperOutcome: Equatable {
     indirect case punchUnconfirmed(Timecard?, followUpSync: HelperOutcome)
     /// No credentials are stored, so nothing was sent.
     case credentialsRequired
+    /// The caller's store couldn't be read, so nothing was sent.
+    case credentialsUnreadable
     /// The site refused these credentials before, so nothing was sent: nothing signs in until they are saved again or
     /// cleared (stop()).
     case credentialsRefused
@@ -55,7 +57,7 @@ extension HelperOutcome {
             return .notClockedIn
         case .failed(.alreadyClockedOut, _):
             return .alreadyClockedOut
-        case .failed(.invalidCredentials, _), .credentialsRefused:
+        case .failed(.invalidCredentials, _), .credentialsRefused, .credentialsUnreadable:
             return .loginFailed
         case .credentialsRequired:
             return .credentialsRequired

@@ -16,7 +16,7 @@ final class CredentialsSaveOrderTests: XCTestCase {
         let driver = AcceptingDriver()
         let queue = HelperQueue<String>(
             makeDriver: { driver },
-            credentials: { store.read().credentials },
+            credentials: { store.read() },
             timings: HelperTimings(httpRequest: 3, authenticate: 3, sync: 3, clock: 3),
             log: { _, _ in },
             onEvent: { _ in }
@@ -42,28 +42,5 @@ final class CredentialsSaveOrderTests: XCTestCase {
 
         XCTAssertEqual(clockInOutcome, .cancelled)
         XCTAssertEqual(driver.namesSent, ["authenticate", "sync"])
-    }
-}
-
-/// Takes every request, answering ok, and records its name.
-private final class AcceptingDriver: SiteDriver {
-    private let lock = NSLock()
-    private var names: [String] = []
-
-    var namesSent: [String] {
-        lock.lock()
-        defer { lock.unlock() }
-        return names
-    }
-
-    func answer(_ request: DriverRequest, with credentials: HelperCredentials) async -> DriverAnswer {
-        record(request.name)
-        return .ok(nil)
-    }
-
-    private func record(_ name: String) {
-        lock.lock()
-        defer { lock.unlock() }
-        names.append(name)
     }
 }

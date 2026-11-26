@@ -1,4 +1,5 @@
 import Foundation
+import HelperClient
 
 /// The stored credentials and this Mac's browser id, by CredentialRules over the storage given. Every call runs on the
 /// store's own serial queue: a close chooses between an add and an update from its own read, and two first reads of an

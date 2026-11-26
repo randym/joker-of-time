@@ -79,9 +79,16 @@ struct HelperTurn<Caller> {
     }
 
     /// Every request of the turn carries them: each command signs in to the timecard, and a punch sends the browser id.
-    mutating func credentialsLoaded(_ credentials: HelperCredentials?) -> Next {
-        guard let credentials = credentials else { return .end(.credentialsRequired, owesSync: false) }
-        return signsInFirst ? signIn(with: credentials) : sendCommand(with: credentials)
+    /// A failed read is not none stored: the credentials may well be stored, and the store refused to give them.
+    mutating func credentialsLoaded(_ read: CredentialsRead) -> Next {
+        switch read {
+        case .stored(let credentials):
+            return signsInFirst ? signIn(with: credentials) : sendCommand(with: credentials)
+        case .noneStored:
+            return .end(.credentialsRequired, owesSync: false)
+        case .failed:
+            return .end(.credentialsUnreadable, owesSync: false)
+        }
     }
 
     /// The answer to the request in flight, and what it says of the session.

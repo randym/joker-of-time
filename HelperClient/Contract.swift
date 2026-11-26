@@ -1,7 +1,7 @@
 import Foundation
 
-// The contract between the queue and the site's driver: the commands, the credentials, a request's answer and its
-// error codes.
+// The contract between the queue, its caller's store and the site's driver: the commands, the credentials and what a
+// read of the store found, a request's answer and its error codes.
 
 /// A command the app asks for. The queue sends `authenticate` itself, to sign in.
 public enum HelperCommand: String, Equatable {
@@ -39,6 +39,14 @@ extension HelperCredentials: CustomStringConvertible, CustomDebugStringConvertib
     public var customMirror: Mirror {
         Mirror(self, children: [], displayStyle: .struct)
     }
+}
+
+/// What a read of the caller's store found.
+public enum CredentialsRead {
+    case stored(HelperCredentials)
+    case noneStored
+    /// The message is the one Settings shows.
+    case failed(message: String)
 }
 
 /// Today's row of the timecard, as the driver read it.
