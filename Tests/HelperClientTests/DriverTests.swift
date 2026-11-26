@@ -212,10 +212,11 @@ final class DriverTests: RemoteEmulatorTestCase {
     /// page that failed a real sync can't be seen otherwise. The parts known to carry the session or the account are
     /// redacted, as a session id, a pair, a token or the login left in it would sign anyone who sees the file in as the
     /// user, and the rest is kept byte for byte, to make a test page of. They are redacted wherever the page writes
-    /// them: a script's escaped address, an absolute or a relative one, a query passed as a string of its own or after
-    /// an escaped & (&amp;, &#38; or \u0026), any input's value in any quotes or none (a page may echo the login), a
-    /// csrf token's meta. A folder named admin under another is no session's, and script code is no address, so
-    /// nothing in either changes. One line in the log names the file.
+    /// them: a script's escaped address, an absolute or a relative one, a meta refresh's, a query passed as a string of
+    /// its own or after an escaped & (&amp;, &#38;, &#038;, &#X26; or \u0026), a value holding = or a nested query,
+    /// any input's value in any quotes or none (a page may echo the login), a csrf token's meta. A folder named admin
+    /// under another is no session's, and script code is no address, so nothing in either changes. One line in the log
+    /// names the file.
     func testAnUnknownAdminPageIsKeptWithItsSessionRedacted() async throws {
         try mockState("fault", "admin-page-unknown")
         let (driver, logged) = driver()
@@ -229,6 +230,7 @@ final class DriverTests: RemoteEmulatorTestCase {
         let secrets = [
             "0123456789abcdef0123456789abcdef", "/notice/confirm", "/notice/done", "ZZ00YY11XX22WW33", "E-1029",
             "20261126", #"\/notice\/list"#, "T0KEN-5INGLE", "N0NCE-BARE", "L0GIN-ECHO", "C5RF-T0KEN",
+            "QzVSRi1UMEtFTg==",
         ]
         let redacted = secrets.reduce(served) { page, secret in
             page.replacingOccurrences(of: secret, with: "redacted")
