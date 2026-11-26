@@ -50,6 +50,18 @@ func runCommand(_ command: String) -> (output: String, exitCode: Int32) {
     return (output, process.terminationStatus)
 }
 
+/// Sets the app's saved Language, removing it when nil, and answers the one it replaces. The app's own choice wins over
+/// the AppleLanguages each locale's run sets, unless it is Follow system ("system").
+@discardableResult
+func setAppLanguage(_ language: String?) -> String? {
+    let appDefaults = UserDefaults(suiteName: bundleID)!
+    var settings = appDefaults.dictionary(forKey: "JokerOfTimeSettings") ?? [:]
+    let replaced = settings["language"] as? String
+    settings["language"] = language
+    appDefaults.set(settings, forKey: "JokerOfTimeSettings")
+    return replaced
+}
+
 func waitForAppToLaunch() -> Bool {
     print("Waiting for app to launch...")
     for _ in 0..<30 {
@@ -1405,6 +1417,9 @@ if args.count > 1 {
     }
 }
 
+// The capture runs under Follow system, so each locale's AppleLanguages decides; the user's choice comes back after.
+let userLanguage = setAppLanguage("system")
+
 // Capture for each locale
 for locale in targetLocales {
     captureScreenshots(for: locale, filter: filter)
@@ -1414,6 +1429,7 @@ for locale in targetLocales {
 print("\n🧹 Cleaning up...")
 let (_, _) = runCommand("defaults delete \(bundleID) AppleLanguages 2>/dev/null || true")
 let (_, _) = runCommand("defaults delete \(bundleID) JokerOfTimeScreenshotMode 2>/dev/null || true")
+setAppLanguage(userLanguage)
 
 print("\n✅ Screenshot capture complete!")
 print("📁 Screenshots saved to: \(screenshotsPath)/")

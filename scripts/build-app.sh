@@ -46,8 +46,8 @@ mkdir -p "$RESOURCES"
 VERSION=$(node -p "require('$REPO_ROOT/package.json').version || '1.0.0'")
 cp "$BINARY" "$MACOS/JokerOfTime"
 cp "$REPO_ROOT/Info.plist" "$CONTENTS/"
-/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$CONTENTS/Info.plist"
-/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $VERSION" "$CONTENTS/Info.plist"
+/usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $VERSION" "$CONTENTS/Info.plist"
+/usr/libexec/PlistBuddy -c "Add :CFBundleVersion string $VERSION" "$CONTENTS/Info.plist"
 chmod +x "$MACOS/JokerOfTime"
 
 echo -n "$ENV" > "$RESOURCES/environment.txt"
@@ -86,8 +86,9 @@ else
 fi
 if [[ -n "$sign_id" ]]; then
   echo "Signing app with identity: $sign_id"
-  # Hardened runtime + timestamp required for notarization (timestamp implicit with Developer ID)
-  CODESIGN_FLAGS=(--force --options runtime -s "$sign_id")
+  # Notarization requires the hardened runtime and a secure timestamp, asked for here rather than left to codesign's
+  # default, which may not add one
+  CODESIGN_FLAGS=(--force --options runtime --timestamp -s "$sign_id")
   # The main executable, then the bundle
   codesign "${CODESIGN_FLAGS[@]}" "$MACOS/JokerOfTime"
   codesign "${CODESIGN_FLAGS[@]}" "$APP_NAME"
@@ -135,7 +136,7 @@ if [[ "$BUILD_DMG" -eq 1 ]]; then
     rm -rf "$TEMP_DIR"
   fi
 
-  [[ -n "$sign_id" ]] && codesign --force -s "$sign_id" "$DMG_FINAL"
+  [[ -n "$sign_id" ]] && codesign --force --timestamp -s "$sign_id" "$DMG_FINAL"
 
   if [[ -n "${NOTARY_KEYCHAIN_PROFILE:-}" ]]; then
     echo "Submitting DMG for notarization..."
