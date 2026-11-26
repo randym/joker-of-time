@@ -1,13 +1,52 @@
 import SwiftUI
 import AppKit
 
+/// Runs the App the system can. Only macOS 15 and later can keep the Settings scene's window from being restored, and
+/// while the app runs from 13 that takes an App of its own: a scene builder's `if #available` takes no else.
 @main
+enum JokerOfTimeLauncher {
+    @MainActor static func main() {
+        if #available(macOS 15.0, *) {
+            JokerOfTimeApp.main()
+        } else {
+            JokerOfTimeAppBeforeMacOS15.main()
+        }
+    }
+}
+
+/// A Settings window an earlier build saved open isn't restored at launch.
+@available(macOS 15.0, *)
 struct JokerOfTimeApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
 
     var body: some Scene {
+        SettingsScene()
+            .restorationBehavior(.disabled)
+    }
+}
+
+struct JokerOfTimeAppBeforeMacOS15: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
+
+    var body: some Scene {
+        SettingsScene()
+    }
+}
+
+/// The scene SwiftUI's App needs, holding nothing: Settings is the controller's window alone, whose close saves. The app
+/// menu, on screen while the app is regular, opens that window from its Settings item.
+struct SettingsScene: Scene {
+    var body: some Scene {
         Settings {
-            SettingsView()
+            EmptyView()
+        }
+        .commands {
+            CommandGroup(replacing: .appSettings) {
+                Button(L10n.string("menu.settings")) {
+                    SettingsWindowController.shared.show()
+                }
+                .keyboardShortcut(",")
+            }
         }
     }
 }
