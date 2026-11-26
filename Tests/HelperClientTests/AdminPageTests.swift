@@ -29,8 +29,8 @@ final class AdminPageTests: XCTestCase {
     }
 
     /// Each page the driver meets is told apart: the sign-in form (only one that posts), the session-expired page, the
-    /// timecard with its rows, menu link and previous-period form, and any other page with its menu link. Each hop's
-    /// outcome turns on it: a sign-in form taken for another page would post the password where nothing reads it.
+    /// timecard with its rows and previous-period form, and any other page, a menu on it or not. Each hop's outcome
+    /// turns on it: a sign-in form taken for another page would post the password where nothing reads it.
     func testEachPageIsToldApartByTheSitesNames() throws {
         let signIn = page(#"<form method="post" action="https://login.example/admin"><input type="text" name="login_id"><input type="password" name="login_password"><input type="submit" name="action_id" value="1"></form>"#)
         let signInByGet = page(#"<form action="https://login.example/admin"><input type="text" name="login_id"><input type="password" name="login_password"></form>"#)
@@ -48,21 +48,16 @@ final class AdminPageTests: XCTestCase {
             TimecardRow(date: "11/23（日）", dayType: "法定休日", start: "", end: ""),
             TimecardRow(date: "11/24（月）", dayType: "平日", start: "C 09:00", end: ""),
         ])
-        XCTAssertEqual(timecard.timecardLink?.absoluteString, "https://s3.example/admin/0123456789abcdef0123456789abcdef?page_id=/working/monthly_individual_working_list&Ab3dE6gH=0123456789abcdef")
         XCTAssertEqual(timecard.previousPeriod?.fields.map(\.name), ["year", "month", "before_month", "page_id"])
         guard case .other = top.kind else { return XCTFail("a page with only the menu") }
-        XCTAssertNotNil(top.timecardLink)
     }
 
-    /// The session-expired dialog wins over a table beneath it, and no other dialog does. Read as the timecard, an
-    /// expired session would show a stale table as today's; any dialog read as expired would sign in again for nothing.
-    func testOnlyTheSessionExpiredDialogWinsOverTheTable() {
-        guard case .sessionExpired = page(Self.dialog("Your session has expired. Please sign in again.") + Self.table).kind else {
-            return XCTFail("the session-expired dialog over the table")
-        }
-        guard case .timecard = page(Self.dialog("Your request has been sent.") + Self.table).kind else {
-            return XCTFail("another dialog over the table")
-        }
+    /// A page with the timecard's table is the timecard, whatever is over it, the session-expired dialog included:
+    /// nothing else on the page gates its rows. Read as the session's end, the timecard the sign-in lands on would end
+    /// the sync unknown.
+    func testTheTimecardsTableIsReadWhateverIsOverIt() {
+        let expiredOverTheTable = page(Self.dialog("Your session has expired. Please sign in again.") + Self.table)
+        guard case .timecard = expiredOverTheTable.kind else { return XCTFail("the session-expired dialog over the table") }
     }
 
     /// The session-expired page is known by the class the site gives its body, its message in any language: the site
@@ -75,8 +70,32 @@ final class AdminPageTests: XCTestCase {
         }
     }
 
+    /// The line logged for each page names its structure and none of its values but a page_id: the log is the user's to
+    /// share, and the session's id or the pair would sign anyone in as them, the employee id would name them.
+    func testThePagesStructureLineHoldsNoSessionPairOrEmployeeID() {
+        let form = """
+            <form name="myForm" method="post" action="/admin/0123456789abcdef0123456789abcdef">
+            <input type="hidden" name="employee_id" value="E-1029">
+            <input type="hidden" name="Q7XK2M9P" value="ZZ00YY11XX22WW33">
+            <input type="hidden" name="page_id" value="/working/monthly_individual_working_list"></form>
+            """
+        let served = html(Self.menu + form + Self.table)
+        let line = AdminPageShape(served, kind: AdminPage(served).kind, bytes: 4096).description
+
+        let values = [
+            "0123456789abcdef", "fedcba9876543210fedcba9876543210", "Ab3dE6gH", "E-1029", "Q7XK2M9P", "ZZ00YY11XX22WW33",
+        ]
+        for value in values {
+            XCTAssertFalse(line.contains(value), line)
+        }
+    }
+
     private func page(_ body: String) -> AdminPage {
+        AdminPage(html(body))
+    }
+
+    private func html(_ body: String) -> HTMLPage {
         let html = #"<html><head><meta charset="utf-8"><title>made up</title></head><body>\#(body)</body></html>"#
-        return AdminPage(HTMLPage(html: html, url: URL(string: "https://s3.example/admin/fedcba9876543210fedcba9876543210")!))
+        return HTMLPage(html: html, url: URL(string: "https://s3.example/admin/fedcba9876543210fedcba9876543210")!)
     }
 }

@@ -18,6 +18,9 @@ class RemoteEmulatorTestCase: XCTestCase {
     static let credentials = HelperCredentials(
         login: "employee-7731", password: "correct-horse-battery-staple", browserID: "browser-5c1d"
     )
+    /// Where the drivers and queues made here keep an admin answer they couldn't read.
+    static let unrecognisedAnswerFile = FileManager.default.temporaryDirectory
+        .appendingPathComponent("remote-emulator-\(UUID().uuidString)-last-unrecognised-answer.html")
 
     override func setUpWithError() throws {
         try super.setUpWithError()
@@ -96,7 +99,11 @@ class RemoteEmulatorTestCase: XCTestCase {
     /// A driver for the mock, each request bounded as given, and what it logged.
     func driver(bound: TimeInterval = 5) -> (HTTPSiteDriver, Lines) {
         let logged = Lines()
-        return (HTTPSiteDriver(site: site, bound: bound, log: { _, line in logged.append(line) }), logged)
+        let driver = HTTPSiteDriver(
+            site: site, bound: bound, unrecognisedAnswerFile: Self.unrecognisedAnswerFile,
+            log: { _, line in logged.append(line) }
+        )
+        return (driver, logged)
     }
 
     /// Today's HH:mm on the Mac's clock, as the mock lands a punch.

@@ -6,9 +6,12 @@ import Foundation
 /// answer as text. Each hop is logged at info by its method and host, with its status or its failure, and each redirect
 /// with its target's host and whether it was followed: never a path or a query, which may carry the session, nor a form.
 final class SiteConnection {
-    /// An answer: where it came from, after any redirect, and its body decoded.
+    /// An answer: where it came from, after any redirect, the request that got it (its method and host, as the hop's
+    /// line names it), its status, and its body decoded.
     struct Answer {
         let url: URL
+        let hop: String
+        let status: Int
         let text: String
     }
 
@@ -90,13 +93,14 @@ final class SiteConnection {
         // The answer is the redirect refused, which its guard logged.
         if redirects.refusedOne { throw followingRedirects ? SiteFailure.insecureURL : SiteFailure.unexpectedAnswer }
         guard let answer = response as? HTTPURLResponse else { throw SiteFailure.unexpectedAnswer }
-        log(.info, "\(redirects.hopInFlight): \(answer.statusCode)")
+        let hop = redirects.hopInFlight
+        log(.info, "\(hop): \(answer.statusCode)")
         try Self.check(answer.statusCode)
         guard let body = try await Self.body(of: bytes),
               let text = String(data: body, encoding: Self.encoding(named: answer.textEncodingName)) else {
             throw SiteFailure.unexpectedAnswer
         }
-        return Answer(url: answer.url ?? url, text: text)
+        return Answer(url: answer.url ?? url, hop: hop, status: answer.statusCode, text: text)
     }
 
     /// The body as it comes, up to the cap: nil past it, the rest never read.

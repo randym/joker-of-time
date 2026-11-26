@@ -12,16 +12,15 @@ final class SavedPagesTests: XCTestCase {
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         .appendingPathComponent("mock-site/reference")
 
-    /// The timecard: every row of the month with its date, the menu's link to the timecard, and the form that turns
-    /// to the previous period, sent as its button sends it.
-    func testTheTimecardIsReadWithItsRowsLinkAndPreviousPeriod() throws {
+    /// The timecard: every row of the month with its date, and the form that turns to the previous period, sent as its
+    /// button sends it.
+    func testTheTimecardIsReadWithItsRowsAndPreviousPeriod() throws {
         let page = try savedPage("kot-timecard-full.html")
         guard case .timecard(let rows) = page.kind else { return XCTFail("not read as the timecard") }
         let sent = try XCTUnwrap(page.previousPeriod).fields.map(\.name)
 
         XCTAssertTrue((28...31).contains(rows.count), "\(rows.count) rows")
         XCTAssertTrue(rows.allSatisfy { $0.date.range(of: #"^\d{2}/\d{2}"#, options: .regularExpression) != nil })
-        XCTAssertTrue(try XCTUnwrap(page.timecardLink).path.hasPrefix("/admin/"))
         XCTAssertEqual(sent.filter { $0 == "before_month" }.count, 1)
         XCTAssertEqual(sent.filter { $0 == "year" }.count, 2)
         XCTAssertEqual(sent.filter { $0 == "month" }.count, 2)

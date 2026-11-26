@@ -32,7 +32,8 @@ struct HTMLPage {
         }
     }
 
-    private var everyElement: [HTMLElement] {
+    /// Every element, in document order: none when the markup couldn't be read.
+    var everyElement: [HTMLElement] {
         guard let root = root else { return [] }
         return [root] + root.allDescendants
     }

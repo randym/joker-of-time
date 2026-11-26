@@ -3,11 +3,12 @@
 /**
  * The mock's admin side, its pages made up in the structure of the saved ones (mock-site/reference/), no value of
  * theirs copied. The sign-in form is served on a second loopback name, localhost, as the real one is on login.ta beside
- * s3.ta, so cookies are kept per host. Its post is answered 307 back to 127.0.0.1 with the session in the address (a
- * 32-character id and a random pair), and must be posted there again: that check is the driver's reading of the 307
- * (a browser posts the same fields again), not a record of the real site. Each page then carries a new pair in its links
- * and forms, and only the latest is taken: the real site may refuse a link followed twice. Each step is logged as
- * "[remote-emulator] admin <step>".
+ * s3.ta, so cookies are kept per host. Its post is answered 307 back to 127.0.0.1, at the timecard's address with the
+ * session in it (a 32-character id and a random pair), as the real site's address bar shows it after a sign-in, and
+ * must be posted there again: that check is the driver's reading of the 307 (a browser posts the same fields again),
+ * not a record of the real site. The re-post is answered by the timecard, as the real site lands on it, and the
+ * timecard is served again only at that address. Each page carries a new pair in its forms, and a form must carry the
+ * latest: the real site may refuse a pair used twice. Each step is logged as "[remote-emulator] admin <step>".
  */
 const crypto = require("crypto");
 const fs = require("fs");
@@ -159,11 +160,13 @@ async function signIn(request, response, port) {
     log("sign-in refused");
     return serveSignInForm(response, port, "ログインIDまたはパスワードが正しくありません。");
   }
-  session = { id: random(32), cookie: random(24), pair: null, signIn: fields.toString() };
+  session = { id: random(32), cookie: random(24), pair: null, signIn: fields.toString(), timecardAddress: null };
   const { key, value } = newPair();
   log("sign-in accepted");
-  // As the real site: a 307 to the host that opens the session, so the browser posts the same fields there again.
-  const location = `http://127.0.0.1:${port}/admin/${session.id}?${key}=${value}`;
+  // As the real site: a 307 to the host that opens the session, at the timecard's address, so the browser posts the
+  // same fields there again.
+  const query = `page_id=${TIMECARD_PAGE_ID}&call_from=individual_view&date_selection_type=1&${key}=${value}`;
+  const location = `http://127.0.0.1:${port}/admin/${session.id}?${query}`;
   response.writeHead(307, { Location: location, "Cache-Control": "no-store" });
   response.end();
 }
@@ -175,24 +178,17 @@ function signInPostedAgain(request, response, url, fields) {
     return serveExpired(request, response);
   }
   log("sign-in posted again accepted");
-  newPair();
-  serve(response, page("top", { menu: menu() }), { "Set-Cookie": `admin_session=${session.cookie}; Path=/; HttpOnly` });
+  session.timecardAddress = url.pathname + url.search;
+  response.setHeader("Set-Cookie", `admin_session=${session.cookie}; Path=/; HttpOnly`);
+  landOnTimecard(request, response);
 }
 
-function timecardByLink(request, response, url, port) {
-  const { key, value } = session.pair;
-  if (cookie(request, "admin_session") !== session.cookie) {
-    log("timecard without the session's cookie");
-    return serveSignInForm(response, port);
-  }
-  if (url.searchParams.get("page_id") !== TIMECARD_PAGE_ID || url.searchParams.get(key) !== value) {
-    log("timecard by a link not the latest");
-    return serveExpired(request, response);
-  }
+// The page the sign-in lands on: the timecard, or the admin page's fault standing.
+function landOnTimecard(request, response) {
   const fault = state.read("fault").fault;
   log(`timecard${fault && fault.startsWith("admin-") ? ` (${fault})` : ""}`);
   if (fault === "admin-page-expired") return serveExpired(request, response);
-  if (fault === "admin-form-served-back") return serveSignInForm(response, port);
+  if (fault === "admin-page-unknown") return serve(response, page("unknown", {}));
   if (fault === "admin-timecard-held") return holdTimecard(response);
   if (fault === "admin-timecard-oversized") return serveTimecard(response, "current", state.read("fault").paddingBytes);
   if (fault === "admin-timecard-404") {
@@ -202,12 +198,30 @@ function timecardByLink(request, response, url, port) {
   return serveTimecard(response, "current");
 }
 
-function previousPeriod(request, response, fields) {
+// A later read: the timecard again, served only at the address the sign-in landed at.
+function timecardAgain(request, response, url, port) {
+  if (cookie(request, "admin_session") !== session.cookie) {
+    log("timecard without the session's cookie");
+    return serveSignInForm(response, port);
+  }
+  if (url.pathname + url.search !== session.timecardAddress) {
+    log("timecard at an address not the sign-in's");
+    return serveExpired(request, response);
+  }
+  log("timecard again");
+  return serveTimecard(response, "current");
+}
+
+function previousPeriod(request, response, fields, port) {
   const { key, value } = session.pair;
   const asServed = fields.get(key) === value && fields.get("page_id") === TIMECARD_PAGE_ID && fields.has("year");
   if (cookie(request, "admin_session") !== session.cookie || !asServed) {
     log("previous period refused");
     return serveExpired(request, response);
+  }
+  if (state.read("fault").fault === "admin-form-served-back") {
+    log("previous period (admin-form-served-back)");
+    return serveSignInForm(response, port);
   }
   log("previous period");
   return serveTimecard(response, "previous");
@@ -224,10 +238,10 @@ async function handle(request, response, port) {
     log("a session not open");
     return serveExpired(request, response);
   }
-  if (request.method === "GET") return timecardByLink(request, response, url, port);
+  if (request.method === "GET") return timecardAgain(request, response, url, port);
   const fields = await readFields(request);
   if (fields.has("login_id")) return signInPostedAgain(request, response, url, fields);
-  return previousPeriod(request, response, fields);
+  return previousPeriod(request, response, fields, port);
 }
 
 module.exports = { handle };

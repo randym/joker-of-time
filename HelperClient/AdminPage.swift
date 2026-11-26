@@ -1,48 +1,53 @@
 import Foundation
 
-/// A page the admin side served, told apart by the site's own names, with what the driver reads or sends from it. The
-/// names are the site's, as its saved pages show them (mock-site/reference/).
+/// A page the admin side served, told apart by the site's own names, with what the driver sends from it. The names are
+/// the site's, as its saved pages show them (mock-site/reference/).
 struct AdminPage {
     enum Kind {
-        /// The session-expired dialog. It wins over a table drawn beneath it.
+        /// A page that shows the timecard's table, and its rows, whatever else is on it.
+        case timecard([TimecardRow])
+        /// The session-expired dialog, on a page with no timecard table.
         case sessionExpired
         case signInForm(SignInForm)
-        /// A page that shows the timecard's table, and its rows.
-        case timecard([TimecardRow])
         /// Any other page.
         case other
     }
 
     let kind: Kind
-    /// The menu's link to the timecard.
-    let timecardLink: URL?
     /// The timecard's own form as its button that turns to the previous period sends it.
     let previousPeriod: FormPost?
 
     private static let dialogMessageClass = "htBlock-dialog_message"
-    /// The site shows other dialogs over a readable table: only this message is the session's end.
+    /// The site shows other dialogs: only this message is the session's end.
     private static let sessionExpiredMessage = "Your session has expired"
     /// The class the site gives the session-expired page's body (the sign-in pages' is specific-other_7, the
     /// timecard's specific-other_9): a dialog on it is the session's end, in whatever language the site answered.
     private static let sessionExpiredPageClass = "specific-other_8"
     private static let tableContainerClasses = ["htBlock-adjastableTableF", "htBlock-adjastableTableF_inner"]
-    private static let timecardPageID = "/working/monthly_individual_working_list"
     private static let previousPeriodButton = "before_month"
 
     init(_ page: HTMLPage) {
         kind = Self.kind(of: page)
-        timecardLink = page.links.first { link in
-            let query = URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems ?? []
-            return query.contains { $0.name == "page_id" && $0.value == Self.timecardPageID }
-        }
         previousPeriod = page.forms.first { $0.method == "POST" && $0.hasControl(named: Self.previousPeriodButton) }
             .map { FormPost(action: $0.action, fields: $0.submission(by: Self.previousPeriodButton)) }
     }
 
+    /// Each mark a page's kind is read by, named, and whether the page has it: the log's line on each page shows them.
+    static func marks(on page: HTMLPage) -> [(name: String, found: Bool)] {
+        [
+            ("timecard table", timecardRows(on: page) != nil),
+            ("session-expired dialog", isSessionExpired(page)),
+            ("sign-in form", page.forms.contains(where: SignInForm.isOne)),
+            ("dialog message", !page.elements(withClass: dialogMessageClass).isEmpty),
+        ]
+    }
+
+    /// The timecard's table first: a page that shows it is the timecard, and nothing else on it gates its rows (the
+    /// user: just get the timecard). Only a page without one is told apart further.
     private static func kind(of page: HTMLPage) -> Kind {
+        if let rows = timecardRows(on: page) { return .timecard(rows) }
         if isSessionExpired(page) { return .sessionExpired }
         if let form = page.forms.first(where: SignInForm.isOne) { return .signInForm(SignInForm(form)) }
-        if let rows = timecardRows(on: page) { return .timecard(rows) }
         return .other
     }
 

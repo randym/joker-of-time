@@ -4,11 +4,11 @@ import AppCore
 /// Logging to stderr and ~/Library/Application Support/JokerOfTime/[env].log, from any thread. Gated by
 /// AppSettings.logLevel.
 enum AppLogger {
-    private static let file = LogFile(
-        url: URL.applicationSupportDirectory
-            .appendingPathComponent("JokerOfTime", isDirectory: true)
-            .appendingPathComponent("\(AppEnvironment.current).log")
-    )
+    /// Where the driver keeps the last admin answer it couldn't read, beside the log, for the user to look at.
+    static let unrecognisedAnswerFile = folder.appendingPathComponent("last-unrecognised-answer.html")
+
+    private static let folder = URL.applicationSupportDirectory.appendingPathComponent("JokerOfTime", isDirectory: true)
+    private static let file = LogFile(url: folder.appendingPathComponent("\(AppEnvironment.current).log"))
 
     private static func log(_ message: String, level: LogLevel, tag: String) {
         let minLevel = AppSettings.shared.logLevel

@@ -267,28 +267,39 @@ extension HelperQueue {
     /// A queue that carries commands to the site over HTTP.
     /// - Parameters:
     ///   - site: where the site is, as the build configured it.
+    ///   - unrecognisedAnswerFile: where an admin answer the driver couldn't read is kept, for the user to look at,
+    ///     each replacing the last.
     ///   - credentials: called off main and off the queue at each turn's start, once the session lets it through. It may
     ///     block (the keychain), and must touch nothing main owns.
     ///   - log: called on the queue's own thread and the driver's, never with a secret.
     ///   - onEvent: called on main.
     public convenience init(
         site: SiteAddresses,
+        unrecognisedAnswerFile: URL,
         credentials: @escaping () -> CredentialsRead,
         log: @escaping @Sendable (HelperLogLevel, String) -> Void,
         onEvent: @escaping (HelperEvent) -> Void
     ) {
-        self.init(site: site, timings: .http, credentials: credentials, log: log, onEvent: onEvent)
+        self.init(
+            site: site, unrecognisedAnswerFile: unrecognisedAnswerFile, timings: .http, credentials: credentials,
+            log: log, onEvent: onEvent
+        )
     }
 
     convenience init(
         site: SiteAddresses,
+        unrecognisedAnswerFile: URL,
         timings: HelperTimings,
         credentials: @escaping () -> CredentialsRead,
         log: @escaping @Sendable (HelperLogLevel, String) -> Void,
         onEvent: @escaping (HelperEvent) -> Void
     ) {
         self.init(
-            makeDriver: { HTTPSiteDriver(site: site, bound: timings.httpRequest, log: log) },
+            makeDriver: {
+                HTTPSiteDriver(
+                    site: site, bound: timings.httpRequest, unrecognisedAnswerFile: unrecognisedAnswerFile, log: log
+                )
+            },
             credentials: credentials,
             timings: timings,
             log: log,

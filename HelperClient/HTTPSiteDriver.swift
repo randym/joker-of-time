@@ -6,21 +6,28 @@ import Foundation
 final class HTTPSiteDriver: SiteDriver {
     private let site: SiteAddresses
     private let bound: TimeInterval
+    private let unrecognisedAnswerFile: URL
     private let gateway: RecorderGateway
     private let log: @Sendable (HelperLogLevel, String) -> Void
 
     /// - Parameters:
     ///   - bound: each request's longest run.
+    ///   - unrecognisedAnswerFile: where an admin answer the driver couldn't read is kept, each replacing the last.
     ///   - log: the queue's, called from this driver's Task.
-    init(site: SiteAddresses, bound: TimeInterval, log: @escaping @Sendable (HelperLogLevel, String) -> Void) {
+    init(
+        site: SiteAddresses, bound: TimeInterval, unrecognisedAnswerFile: URL,
+        log: @escaping @Sendable (HelperLogLevel, String) -> Void
+    ) {
         self.site = site
         self.bound = bound
+        self.unrecognisedAnswerFile = unrecognisedAnswerFile
         self.log = log
         gateway = RecorderGateway(site: site, bound: bound, log: log)
     }
 
     func answer(_ request: DriverRequest, with credentials: HelperCredentials) async -> DriverAnswer {
-        var run = CommandRun(credentials: credentials, admin: AdminTimecard(site: site, bound: bound, log: log))
+        let admin = AdminTimecard(site: site, bound: bound, unrecognisedAnswerFile: unrecognisedAnswerFile, log: log)
+        var run = CommandRun(credentials: credentials, admin: admin)
         do {
             try await carryOut(request, &run)
             return .ok(run.read?.today)
@@ -91,15 +98,16 @@ final class HTTPSiteDriver: SiteDriver {
     }
 
     /// The most HTTP requests each request sends, each within its bound, which the queue's deadlines are sized from:
-    /// the sign-in 1, the gateway's; a sync 4, the check, the admin address, the sign-in form's post (its 307 followed in
-    /// the same request) and the timecard; a clock-in 6, a sync's 4, the punch and the timecard after it; a clock-out 8,
-    /// a clock-in's and the previous period before and after the punch. A step added to `carryOut` changes its count.
+    /// the sign-in 1, the gateway's; a sync 3, the check, the admin address and the sign-in form's post (its 307
+    /// followed in the same request), which lands on the timecard; a clock-in 5, a sync's 3, the punch and the timecard
+    /// after it; a clock-out 7, a clock-in's and the previous period before and after the punch. A step added to
+    /// `carryOut` changes its count.
     static func mostRequests(for request: DriverRequest) -> Int {
         switch request {
         case .authenticate: return 1
-        case .command(.sync): return 4
-        case .command(.clockIn): return 6
-        case .command(.clockOut): return 8
+        case .command(.sync): return 3
+        case .command(.clockIn): return 5
+        case .command(.clockOut): return 7
         }
     }
 
@@ -124,10 +132,20 @@ final class HTTPSiteDriver: SiteDriver {
         try await gateway.check()
         run.step = "the timecard"
         let rows = try await run.admin.read(signingInWith: run.credentials)
-        run.read = try TimecardRows.read(rows, on: run.days, at: Date())
+        try readToday(in: rows, &run)
         guard punch == .clockOut, let read = run.read, read.today.clockedInAt == nil, read.yesterday == nil else { return }
         run.readsPreviousPeriod = true
         try await readPreviousPeriod(&run)
+    }
+
+    /// Today's row of the rows just read; a timecard without one is kept for the user to look at.
+    private func readToday(in rows: [TimecardRow], _ run: inout CommandRun) throws {
+        do {
+            run.read = try TimecardRows.read(rows, on: run.days, at: Date())
+        } catch {
+            run.admin.keepLastAnswer()
+            throw error
+        }
     }
 
     private func readPreviousPeriod(_ run: inout CommandRun) async throws {
@@ -151,8 +169,8 @@ final class HTTPSiteDriver: SiteDriver {
         }
         run.markPunchSent()
         run.step = "the timecard after the punch"
-        let rows = try await run.admin.readByLink()
-        run.read = try TimecardRows.read(rows, on: run.days, at: Date())
+        let rows = try await run.admin.readAgain()
+        try readToday(in: rows, &run)
         if run.readsPreviousPeriod { try await readPreviousPeriod(&run) }
         run.step = "the punch's confirmation"
         guard let after = run.read, Self.shows(punch, before: before, after: after) else { throw PipelineEnd.punchNotShown }

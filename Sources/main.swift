@@ -53,7 +53,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.mainMenu = MainMenu.make()
         let args = ProcessInfo.processInfo.arguments.joined(separator: " ")
         let envKeys = Array(ProcessInfo.processInfo.environment.keys).sorted().joined(separator: ",")
-        AppLogger.debug("Launch: args=\(args)")
+        AppLogger.verbose("Launch: args=\(args)")
         AppLogger.debug("Launch: envKeys=\(envKeys)")
     }
 

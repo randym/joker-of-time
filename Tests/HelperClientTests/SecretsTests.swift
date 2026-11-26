@@ -30,13 +30,14 @@ final class SecretsTests: XCTestCase {
 /// Nothing secret reaches the log of a queue the app makes, against the mock, where secrets cross.
 final class SecretsInTheLogTests: RemoteEmulatorTestCase {
     /// A sign-in and a punch through the queue the app makes leave no line in its log holding the login, the password,
-    /// the browser id, a gateway token or an admin address, which carries the session.
+    /// the browser id, a gateway token, an admin address with its session (a page's line shows it as <id>), or a pair's
+    /// value.
     func testASignInAndAPunchLogNothingSecret() throws {
         try mockState("timecard", "working-not-clocked-in")
         let logged = Lines()
         let queue = HelperQueue<String>(
-            site: site, credentials: { .stored(Self.credentials) }, log: { _, line in logged.append(line) },
-            onEvent: { _ in }
+            site: site, unrecognisedAnswerFile: Self.unrecognisedAnswerFile, credentials: { .stored(Self.credentials) },
+            log: { _, line in logged.append(line) }, onEvent: { _ in }
         )
         let answered = expectation(description: "clock-in answered")
         var heard: HelperOutcome?
@@ -50,10 +51,12 @@ final class SecretsInTheLogTests: RemoteEmulatorTestCase {
         guard case .success(_?) = heard else { return XCTFail(String(describing: heard)) }
         XCTAssertFalse(logged.all.isEmpty)
         for line in logged.all {
-            for secret in [Self.credentials.login, Self.credentials.password, Self.credentials.browserID, "/admin/"] {
+            for secret in [Self.credentials.login, Self.credentials.password, Self.credentials.browserID] {
                 XCTAssertFalse(line.contains(secret), line)
             }
+            XCTAssertNil(line.range(of: "/admin/[^<]", options: .regularExpression), "an admin address: \(line)")
             XCTAssertNil(line.range(of: "[0-9a-f]{24}", options: .regularExpression), "a token: \(line)")
+            XCTAssertNil(line.range(of: "[A-Z0-9]{16}", options: .regularExpression), "a pair's value: \(line)")
         }
     }
 }

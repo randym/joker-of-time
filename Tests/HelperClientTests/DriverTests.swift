@@ -3,9 +3,10 @@ import XCTest
 
 /// The HTTP driver against the mock King of Time: each command over the wire, as the site answers.
 final class DriverTests: RemoteEmulatorTestCase {
-    /// A sync signs in to the admin form and reads today's row: the form found past the redirect to the login host, its
-    /// cookie kept for that host, the 307 posted again to the host that opens the session, and the timecard reached by
-    /// the menu's link. A hop missed, and every sync is signed out.
+    /// A sync signs in to the admin form and reads today's row on the page the sign-in lands on: the form found past
+    /// the redirect to the login host, its cookie kept for that host, and the 307 posted again to the host that opens
+    /// the session, which answers with the timecard; nothing more is asked for. A hop missed, and every sync is signed
+    /// out.
     func testASyncSignsInToTheAdminFormAndReadsTodaysRow() async throws {
         try mockState("timecard", "clocked-in", "09:00")
         let (driver, _) = driver()
@@ -18,6 +19,7 @@ final class DriverTests: RemoteEmulatorTestCase {
         XCTAssertNil(timecard.clockedOutAt)
         XCTAssertEqual(mockSaid("admin sign-in posted again accepted"), 1)
         XCTAssertEqual(mockSaid("admin timecard"), 1)
+        XCTAssertEqual(mockSaid("admin timecard again"), 0)
     }
 
     /// A password with reserved and non-ASCII characters signs in on the gateway and the admin form: both are posted
@@ -34,7 +36,8 @@ final class DriverTests: RemoteEmulatorTestCase {
         guard case .ok(_?) = synced else { return XCTFail("\(synced)") }
     }
 
-    /// A clock-in is punched once, and confirmed by the timecard read after it.
+    /// A clock-in is punched once, and confirmed by the timecard read after it at the address the sign-in landed at,
+    /// the site's own: the mock serves the timecard again nowhere else.
     func testAClockInIsPunchedAndConfirmed() async throws {
         try mockState("timecard", "working-not-clocked-in")
         let (driver, _) = driver()
@@ -44,6 +47,7 @@ final class DriverTests: RemoteEmulatorTestCase {
         guard case .ok(let timecard?) = answer else { return XCTFail("\(answer)") }
         XCTAssertNotNil(timecard.clockedInAt)
         XCTAssertEqual(mockSaid("gateway punch"), 1)
+        XCTAssertEqual(mockSaid("admin timecard again"), 1)
     }
 
     /// A clock-in refused by the timecard sends no punch.
@@ -102,21 +106,30 @@ final class DriverTests: RemoteEmulatorTestCase {
         XCTAssertEqual(mockSaid("admin sign-in refused"), 1, "the password posted to the refusing form once")
     }
 
-    /// The admin side signed out after the command's own sign-in post (its session-expired page, or its sign-in form,
-    /// where the timecard is expected) ends the command unknown, and the recorder's session stays: a sign-in asked would
-    /// sign in again and send the command again, the password posted to the admin form a second time in it, and the
-    /// form locks an account after failures.
+    /// The admin side signed out after the command's own sign-in post ends the command unknown, and the recorder's
+    /// session stays: its session-expired page where the sign-in lands, or its sign-in form where the previous period
+    /// is read. A sign-in asked would sign in again and send the command again, the password posted to the admin form a
+    /// second time in it, and the form locks an account after failures.
     func testAnAdminPageSignedOutAfterTheSignInPostEndsTheCommandUnknown() throws {
+        try mockState("timecard", "working-not-clocked-in")
+        try mockState("yesterday", "22:00")
+        try mockState("period", "begins-today")
         let queue = HelperQueue<String>(
-            site: site, credentials: { .stored(Self.credentials) }, log: { _, _ in }, onEvent: { _ in }
+            site: site, unrecognisedAnswerFile: Self.unrecognisedAnswerFile, credentials: { .stored(Self.credentials) },
+            log: { _, _ in }, onEvent: { _ in }
         )
         defer { queue.stop() }
         guard case .success? = outcome(of: .sync, on: queue) else { return XCTFail("the first sync") }
-        for fault in ["admin-page-expired", "admin-form-served-back"] {
-            try mockState("fault", fault)
-            XCTAssertEqual(outcome(of: .sync, on: queue), .failed(.unknown, nil), fault)
-        }
+        try mockState("fault", "admin-page-expired")
+        XCTAssertEqual(outcome(of: .sync, on: queue), .failed(.unknown, nil), "the session-expired page at the landing")
+        try mockState("fault", "admin-form-served-back")
+        let clockOut = outcome(of: .clockOut, on: queue)
 
+        guard case .failed(.unknown, _)? = clockOut else {
+            return XCTFail("the sign-in form at the previous period: \(String(describing: clockOut))")
+        }
+        XCTAssertEqual(mockSaid("admin previous period (admin-form-served-back)"), 1)
+        XCTAssertEqual(mockSaid("gateway punch"), 0)
         XCTAssertEqual(mockSaid("admin sign-in accepted"), 3, "the admin form posted once a command")
         XCTAssertEqual(mockSaid("gateway sign-in"), 1, "the recorder's sign-in kept")
     }
@@ -129,7 +142,9 @@ final class DriverTests: RemoteEmulatorTestCase {
             recorder: URL(string: "http://127.0.0.1:1/recorder/")!, admin: URL(string: "http://127.0.0.1:1/admin")!,
             login: URL(string: "http://localhost:1/admin")!
         )
-        let unreachable = await HTTPSiteDriver(site: nowhere, bound: 5, log: { _, _ in }).answer(.authenticate, with: Self.credentials)
+        let unreachable = await HTTPSiteDriver(
+            site: nowhere, bound: 5, unrecognisedAnswerFile: Self.unrecognisedAnswerFile, log: { _, _ in }
+        ).answer(.authenticate, with: Self.credentials)
         XCTAssertEqual(unreachable, .failed(.siteUnreachable, nil))
 
         let faults: [(String, HelperErrorCode, TimeInterval)] = [
@@ -184,13 +199,40 @@ final class DriverTests: RemoteEmulatorTestCase {
         XCTAssertEqual(answer, .failed(.unknown, nil))
     }
 
+    /// An admin page of a shape not known is kept for the user to look at, under a comment naming its request: the
+    /// page that failed a real sync can't be seen otherwise. Its session's parts are redacted, as a session id, a pair
+    /// or a hidden value left in it would sign anyone who sees the file in as the user, and the rest is kept byte for
+    /// byte, to make a test page of. One line in the log names the file.
+    func testAnUnknownAdminPageIsKeptWithItsSessionRedacted() async throws {
+        try mockState("fault", "admin-page-unknown")
+        let (driver, logged) = driver()
+        _ = await driver.answer(.authenticate, with: Self.credentials)
+        let answer = await driver.answer(.command(.sync), with: Self.credentials)
+
+        XCTAssertEqual(answer, .failed(.unknown, nil))
+        let served = try String(
+            contentsOf: Self.repository.appendingPathComponent("remote-emulator/admin/unknown.html"), encoding: .utf8
+        )
+        let secrets = [
+            "0123456789abcdef0123456789abcdef", "/notice/confirm", "/notice/done", "ZZ00YY11XX22WW33", "E-1029",
+            "20261126",
+        ]
+        let redacted = secrets.reduce(served) { page, secret in
+            page.replacingOccurrences(of: secret, with: "redacted")
+        }
+        let kept = try String(contentsOf: Self.unrecognisedAnswerFile, encoding: .utf8)
+        XCTAssertEqual(kept, "<!-- POST 127.0.0.1: 200 -->\n" + redacted)
+        XCTAssertEqual(logged.all.filter { $0.hasPrefix("the admin answer not read is kept in ") }.count, 1)
+    }
+
     /// A clock-in past its deadline sends no punch: the queue cancels its Task, and a cancelled one sends nothing more.
     /// The held timecard is served once the deadline has passed, so a command still running would go on to its punch.
     func testAClockInPastItsDeadlineSendsNoPunch() throws {
         try mockState("timecard", "working-not-clocked-in")
         try mockState("fault", "admin-timecard-held")
         let queue = HelperQueue<String>(
-            site: site, timings: HelperTimings(httpRequest: 30, authenticate: 5, sync: 5, clock: 1.5),
+            site: site, unrecognisedAnswerFile: Self.unrecognisedAnswerFile,
+            timings: HelperTimings(httpRequest: 30, authenticate: 5, sync: 5, clock: 1.5),
             credentials: { .stored(Self.credentials) }, log: { _, _ in }, onEvent: { _ in }
         )
         defer { queue.stop() }
