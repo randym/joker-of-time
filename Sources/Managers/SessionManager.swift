@@ -270,7 +270,7 @@ final class SessionManager: NSObject, ObservableObject {
         case .alreadyClockedIn: AlreadyClockedIn.present()
         case .guardClockOutNotClockedIn: NotClockedIn.present()
         case .guardClockOutAlreadyClockedOut: AlreadyClockedOut.present()
-        case .startWorkPrompt: StartWork.present()
+        case .startWorkPrompt: PromptPresenter.present(content: StartWork.self, showing: .sample)
         case .stopWorkEarlyPrompt: PromptPresenter.present(content: StopWorkEarly.self, showing: .sample)
         case .stopWorkMetLimitPrompt: PromptPresenter.present(content: StopWorkOnTime.self, showing: .sample)
         case .stopWorkOverLimitPrompt:
