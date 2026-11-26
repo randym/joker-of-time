@@ -14,12 +14,14 @@
     "clear-production-data": "./scripts/clear-production-data.sh",
     "build:icons": "./scripts/make-icns.sh",
     "extract-symbols": "./scripts/export_menu_icons.sh",
-    "release": "./scripts/build-app.sh --dmg --notarize"
+    "release": "./scripts/build-app.sh --dmg --notarize",
+    "verify-release": "./scripts/verify-release.sh"
   },
   "scriptsInfo": {
     "build": "Production release: .app bundle (Swift + Resources, with site.json from .env.production). Use build:dmg for DMG.",
     "build:dmg": "Same as build but also creates signed dist/Joker of Time.dmg.",
     "release": "Signed, notarized DMG. Uses notary profile AC_PASSWORD_KEY (run 'xcrun notarytool store-credentials AC_PASSWORD_KEY' once).",
+    "verify-release": "Checks dist/Joker of Time.dmg after release: its stapled ticket and Gatekeeper on the DMG, then Gatekeeper on the app inside it, attached read-only (diskutil image attach) and ejected after. Exits non-zero when any check fails.",
     "clean": "Swift package clean + remove .build, dist, .dev",
     "start": "Dev with watch: the mock King of Time (remote-emulator) on MOCK_PORT (default 4301) and the Swift app, restarted on touch tmp/swift-rebuild.trigger, with site.json from .env.local (KOT_RECORDER_URL, KOT_ADMIN_URL, KOT_LOGIN_URL; the mock's are in .env.example).",
     "timecard": "Set the mock's timecard. Usage: yarn timecard <state> [startHH:mm] [endHH:mm] (not-working | working-not-clocked-in | clocked-in | clocked-out). Other mock state: node scripts/write-remote-emulator-state.js",

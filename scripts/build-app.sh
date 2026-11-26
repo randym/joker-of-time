@@ -165,4 +165,4 @@ if [[ "$BUILD_DMG" -eq 1 ]]; then
 else
   echo "Done: dist/JokerOfTime.app (self-contained)"
 fi
-echo "Use yarn run build:dmg for a DMG, or yarn run release for a signed + notarized DMG."
+echo "Use yarn run build:dmg for a DMG, or yarn run release for a signed + notarized DMG, then yarn run verify-release to check it."
