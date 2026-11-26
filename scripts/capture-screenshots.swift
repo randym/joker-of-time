@@ -76,23 +76,35 @@ func post(_ request: String, _ userInfo: [String: String]? = nil) {
     DistributedNotificationCenter.default().post(name: Notification.Name(request), object: nil, userInfo: userInfo)
 }
 
-/// Quits every running copy of the app and waits up to 10 s for each to end; answers whether all did.
-@discardableResult
+/// Quits every running copy of the app and waits up to 10 s for each to end; answers whether all did, and says when
+/// one did not.
 func quitRunningCopies() -> Bool {
     let ended = NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier).map { app in
         let processIdentifier = app.processIdentifier
         app.terminate()
         return wait(seconds: 10) { kill(processIdentifier, 0) != 0 }
     }
-    return !ended.contains(false)
+    guard !ended.contains(false) else {
+        print("Joker of Time did not quit in 10 s.")
+        return false
+    }
+    return true
 }
 
-/// The capture's end, finished or stopped: its app quit, and the user's app opened again when the capture quit it.
-func endCapture() {
-    quitRunningCopies()
-    guard let userApp = quitUserApp else { return }
+/// The capture's end, finished or stopped: its app quit, and the user's app opened again when the capture quit it;
+/// answers whether every copy quit. While one still runs the user's app is not opened: its launch's single-instance
+/// check would quit it at once and bring that copy forward in its place.
+func endCapture() -> Bool {
+    guard quitRunningCopies() else {
+        print(quitUserApp == nil
+              ? "Quit it from its menu."
+              : "Quit it from its menu, then open your Joker of Time again.")
+        return false
+    }
+    guard let userApp = quitUserApp else { return true }
     print("Opening your Joker of Time again.")
     run("/usr/bin/open", [userApp.path])
+    return true
 }
 
 /// A capture stopped part way ends as a finished one does: its app left running would look like the user's, sync
@@ -103,7 +115,7 @@ func endCaptureOnStopSignals() {
         let source = DispatchSource.makeSignalSource(signal: stopSignal, queue: .main)
         source.setEventHandler {
             print("\nStopped: ending the capture.")
-            endCapture()
+            _ = endCapture()
             exit(128 + stopSignal)
         }
         source.resume()
@@ -132,10 +144,10 @@ func capture(_ screen: String, into folder: String) -> Bool {
     return true
 }
 
-/// Opens the app in screenshot mode in the locale and captures each screen; answers those not captured.
+/// Opens the app in screenshot mode in the locale and captures each screen, leaving the app for the caller to quit;
+/// answers those not captured.
 func capture(_ screens: [String], in locale: String) -> [String] {
     print("\n\(locale): opening the app in screenshot mode")
-    defer { quitRunningCopies() }
     replies.isReady = false
     let arguments = [captureApp, "--args", "-JokerOfTimeScreenshotMode", "YES", "-AppleLanguages", "(\(locale))"]
     guard run("/usr/bin/open", arguments) == 0, wait(seconds: 30, until: { replies.isReady }) else {
@@ -185,18 +197,22 @@ quitUserApp = NSRunningApplication.runningApplications(withBundleIdentifier: bun
 if quitUserApp != nil {
     print("Quitting your Joker of Time for the capture; it opens again at the end.")
 }
-guard quitRunningCopies() else {
-    print("Joker of Time did not quit in 10 s: quit it from its menu and run the capture again.")
-    exit(1)
-}
 
 var notCaptured: [String] = []
+var copiesQuit = quitRunningCopies()
 for locale in locales {
+    // While a copy still runs nothing more is opened: a launch would quit at its single-instance check, and an open
+    // of the same build would only bring the running copy forward.
+    guard copiesQuit else {
+        notCaptured += screens.map { "\(locale)/\($0)" }
+        continue
+    }
     notCaptured += capture(screens, in: locale)
+    copiesQuit = quitRunningCopies()
 }
-endCapture()
-guard notCaptured.isEmpty else {
+let ended = endCapture()
+if !notCaptured.isEmpty {
     print("\nNot captured: \(notCaptured.joined(separator: ", ")).")
-    exit(1)
 }
+guard notCaptured.isEmpty, ended else { exit(1) }
 print("\nCaptured \(screens.count * locales.count) images into \(screenshotsFolder)/.")

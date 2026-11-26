@@ -21,7 +21,8 @@ The script builds the production app, quits your running Joker of Time, and open
 once per language. In that mode the app shows each screen as a sample: it syncs nothing, punches nothing, shows a
 sample login, and neither reads nor changes your settings, keychain or login item. The app tells the script which
 window each screen is in, and `screencapture` captures that window. At the end the script quits the build and opens
-your Joker of Time again; Ctrl-C or closing the terminal does the same.
+your Joker of Time again; Ctrl-C or closing the terminal does the same. If Joker of Time won't quit within 10
+seconds, the capture stops; if it still runs at the end, the script tells you to quit it and open yours.
 
 If the script is killed in a way it can't catch (`kill -9`, say), the build may be left running in your menu bar:
 quit Joker of Time from its menu and open it again.
