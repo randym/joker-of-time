@@ -148,6 +148,7 @@
 "settings.section.account" = "Account";
 "settings.section.automation" = "Automation";
 "settings.section.app" = "App";
+"settings.section.language" = "Language";
 "settings.diagnostics" = "Diagnostics";
 
 "settings.credentials_help" = "Stored securely in your keychain.";
@@ -157,6 +158,12 @@
 
 "settings.launch_at_login" = "Launch at login";
 "settings.launch_at_login_help" = "Start automatically when you sign in.";
+
+"settings.language.system" = "Follow system";
+"settings.language.en" = "English";
+"settings.language.ja" = "日本語";
+"settings.language_restart_help" = "Takes effect when Joker of Time restarts.";
+"settings.restart_now" = "Restart now";
 
 "settings.enable_logging" = "Enable logging";
 "settings.log_level" = "Log level";

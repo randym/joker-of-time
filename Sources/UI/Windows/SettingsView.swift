@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import AppCore
 
 struct SettingsView: View {
     @ObservedObject private var settings = AppSettings.shared
@@ -72,6 +73,30 @@ struct SettingsView: View {
         SettingsWindowController.shared.setCurrentCredentials(
             username: credentialsUsername, password: credentialsPassword, loginFromRead: loginFromRead
         )
+    }
+
+    /// Only an app bundle can be opened again: `yarn start` runs the bare binary, started again by hand.
+    private var canRestart: Bool {
+        Bundle.main.bundleURL.pathExtension == "app"
+    }
+
+    /// Quits, and a shell opens the bundle again once this process has ended: the launch's single-instance check would
+    /// quit a copy opened while this one still runs. A shell that can't start leaves the app running.
+    private func restart() {
+        AppLogger.info("User: Settings Restart now")
+        let relaunch = Process()
+        relaunch.executableURL = URL(fileURLWithPath: "/bin/sh")
+        relaunch.arguments = [
+            "-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$0\"",
+            Bundle.main.bundlePath, String(ProcessInfo.processInfo.processIdentifier)
+        ]
+        do {
+            try relaunch.run()
+        } catch {
+            AppLogger.error("Settings: restart could not start its shell: \(error)")
+            return
+        }
+        NSApplication.shared.terminate(nil)
     }
 
     var body: some View {
@@ -177,6 +202,35 @@ struct SettingsView: View {
                                 Text(L10n.string("settings.launch_at_login_help"))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                        // Language (production + local)
+                        GroupBox(L10n.string("settings.section.language")) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Picker(L10n.string("settings.section.language"), selection: Binding(
+                                    get: { settings.language },
+                                    set: { newValue in
+                                        AppLogger.info("User: Settings language \(newValue.rawValue)")
+                                        settings.language = newValue
+                                        settings.save()
+                                    }
+                                )) {
+                                    ForEach(LanguageChoice.allCases, id: \.self) { choice in
+                                        Text(L10n.string("settings.language.\(choice.rawValue)")).tag(choice)
+                                    }
+                                }
+                                .pickerStyle(.menu)
+                                .labelsHidden()
+                                .fixedSize()
+                                Text(L10n.string("settings.language_restart_help"))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                if canRestart {
+                                    Button(L10n.string("settings.restart_now")) { restart() }
+                                }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                         }

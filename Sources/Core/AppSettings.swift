@@ -1,4 +1,5 @@
 import Foundation
+import AppCore
 
 /// Log level for AppLogger. When level is N, messages at N and "lower" verbosity are emitted (e.g. at info we emit error, debug, info).
 enum LogLevel: String, CaseIterable, Comparable, Identifiable {
@@ -25,7 +26,7 @@ enum LogLevel: String, CaseIterable, Comparable, Identifiable {
 
 /// User-configurable settings for JokerOfTime.
 /// Production and dev settings are stored separately to prevent dev-only settings from leaking into production builds.
-/// - Production settings: workdayHours, runOnLogin (available in all builds)
+/// - Production settings: workdayHours, runOnLogin, language (available in all builds)
 /// - Dev settings: logLevel (dev builds only)
 /// Production builds only read/write production settings. Dev builds read/write both.
 final class AppSettings: ObservableObject {
@@ -33,6 +34,8 @@ final class AppSettings: ObservableObject {
 
     @Published var workdayHours: Double
     @Published var runOnLogin: Bool
+    /// Read once, by L10n at its first string: a change takes effect at the next launch.
+    @Published var language: LanguageChoice
     /// The most verbose level AppLogger writes, in LogLevel's order: info in production, which stores no level; verbose
     /// by default in local. AppLogger reads it from any thread, so it is held under a lock; Settings sets it on main.
     var logLevel: LogLevel {
@@ -58,6 +61,7 @@ final class AppSettings: ObservableObject {
     
     private static let defaultWorkdayHours: Double = 9
     private static let defaultRunOnLogin: Bool = true
+    private static let defaultLanguage: LanguageChoice = .followSystem
     private static let defaultLogLevelDev: LogLevel = .verbose
     private static let defaultLogLevelProd: LogLevel = .info
 
@@ -68,6 +72,7 @@ final class AppSettings: ObservableObject {
 
         workdayHours = prodStored?["workdayHours"] as? Double ?? Self.defaultWorkdayHours
         runOnLogin = prodStored?["runOnLogin"] as? Bool ?? Self.defaultRunOnLogin
+        language = (prodStored?["language"] as? String).flatMap(LanguageChoice.init) ?? Self.defaultLanguage
         
         storedLogLevel = Self.defaultLogLevelProd
         
@@ -83,7 +88,8 @@ final class AppSettings: ObservableObject {
         
         let prodPayload: [String: Any] = [
             "workdayHours": workdayHours,
-            "runOnLogin": runOnLogin
+            "runOnLogin": runOnLogin,
+            "language": language.rawValue
         ]
         defaults.set(prodPayload, forKey: Self.defaultsKeyProduction)
         

@@ -145,6 +145,7 @@
 "settings.section.account" = "アカウント";
 "settings.section.automation" = "自動化";
 "settings.section.app" = "アプリ";
+"settings.section.language" = "言語";
 "settings.diagnostics" = "診断";
 
 "settings.credentials_help" = "キーチェーンに保存されます。";
@@ -154,6 +155,12 @@
 
 "settings.launch_at_login" = "ログイン時に起動";
 "settings.launch_at_login_help" = "ログイン時に自動で起動します。";
+
+"settings.language.system" = "システムに従う";
+"settings.language.en" = "English";
+"settings.language.ja" = "日本語";
+"settings.language_restart_help" = "Joker of Time の再起動後に反映されます。";
+"settings.restart_now" = "今すぐ再起動";
 
 "settings.enable_logging" = "ログを有効にする";
 "settings.log_level" = "ログレベル";
