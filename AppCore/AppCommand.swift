@@ -183,9 +183,15 @@ extension HelperOutcome {
     }
 
     /// The turn's own read of the store, for the app to record as it records the checks': carried only when it failed,
-    /// with its message.
+    /// with its message; an unconfirmed punch's, its follow-up sync's.
     public var keychainRead: KeychainRead? {
-        guard case .credentialsUnreadable(let message) = self else { return nil }
-        return .failed(message: message)
+        switch self {
+        case .credentialsUnreadable(let message):
+            return .failed(message: message)
+        case .punchUnconfirmed(_, let followUpSync):
+            return followUpSync.keychainRead
+        case .success, .failed, .credentialsRequired, .credentialsRefused, .stateUnknown, .cancelled:
+            return nil
+        }
     }
 }

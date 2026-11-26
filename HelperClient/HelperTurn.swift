@@ -87,7 +87,7 @@ struct HelperTurn<Caller> {
         case .noneStored:
             return .end(.credentialsRequired, owesSync: false)
         case .failed(let message):
-            return .end(.credentialsUnreadable(message: message), owesSync: false)
+            return endedBeforeReadingTheTimecard(.credentialsUnreadable(message: message))
         }
     }
 
@@ -186,9 +186,13 @@ struct HelperTurn<Caller> {
         }
     }
 
-    /// Nothing was punched. A follow-up sync cancelled before it read the timecard leaves its punch unknown, so a sync
-    /// is owed.
+    /// Nothing was punched.
     private func cancelled() -> Next {
-        .end(.cancelled, owesSync: followingUp != nil)
+        endedBeforeReadingTheTimecard(.cancelled)
+    }
+
+    /// A follow-up sync that ends before it reads the timecard leaves its punch unknown, so a sync is owed.
+    private func endedBeforeReadingTheTimecard(_ outcome: HelperOutcome) -> Next {
+        .end(outcome, owesSync: followingUp != nil)
     }
 }

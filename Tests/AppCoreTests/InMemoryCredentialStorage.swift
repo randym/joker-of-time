@@ -4,7 +4,8 @@ import HelperClient
 
 /// A storage holding its one item in memory and answering each call as the keychain does: an add over a held item and
 /// an update with none held are refused. Its reads, its writes or its removals are refused when told, a removal apart
-/// from the writes, so a delete then a refused add leaves nothing, as the keychain's does.
+/// from the writes, so a delete then a refused add leaves nothing, as the keychain's does. Its reads are allowed again
+/// when told, as a keychain that refused one read may give the next.
 final class InMemoryCredentialStorage: CredentialStorage, @unchecked Sendable {
     static let readRefused = CredentialStorageFailure(message: "the keychain refused the read")
     static let writeRefused = CredentialStorageFailure(message: "the keychain refused the write")
@@ -31,6 +32,12 @@ final class InMemoryCredentialStorage: CredentialStorage, @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         refusingReads = true
+    }
+
+    func allowReads() {
+        lock.lock()
+        defer { lock.unlock() }
+        refusingReads = false
     }
 
     func refuseWrites() {
