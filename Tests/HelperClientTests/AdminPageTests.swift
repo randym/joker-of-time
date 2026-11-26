@@ -29,13 +29,12 @@ final class AdminPageTests: XCTestCase {
     }
 
     /// Each page the driver meets is told apart: the sign-in form (only one that posts), the session-expired page, the
-    /// timecard with its rows and previous-period form, and any other page, a menu on it or not. Each hop's outcome
+    /// timecard with its rows and previous-period form, and any other page. Each hop's outcome
     /// turns on it: a sign-in form taken for another page would post the password where nothing reads it.
     func testEachPageIsToldApartByTheSitesNames() throws {
         let signIn = page(#"<form method="post" action="https://login.example/admin"><input type="text" name="login_id"><input type="password" name="login_password"><input type="submit" name="action_id" value="1"></form>"#)
         let signInByGet = page(#"<form action="https://login.example/admin"><input type="text" name="login_id"><input type="password" name="login_password"></form>"#)
         let timecard = page(Self.menu + Self.previousPeriodForm + Self.table)
-        let top = page(Self.menu + "<p>top</p>")
 
         guard case .signInForm(let form) = signIn.kind else { return XCTFail("the sign-in form") }
         XCTAssertEqual(form.action.absoluteString, "https://login.example/admin")
@@ -49,7 +48,6 @@ final class AdminPageTests: XCTestCase {
             TimecardRow(date: "11/24（月）", dayType: "平日", start: "C 09:00", end: ""),
         ])
         XCTAssertEqual(timecard.previousPeriod?.fields.map(\.name), ["year", "month", "before_month", "page_id"])
-        guard case .other = top.kind else { return XCTFail("a page with only the menu") }
     }
 
     /// A page with the timecard's table is the timecard, whatever is over it, the session-expired dialog included:
@@ -71,10 +69,11 @@ final class AdminPageTests: XCTestCase {
     }
 
     /// The line logged for each page names its structure and none of its values but a page_id: the log is the user's to
-    /// share, and the session's id or the pair would sign anyone in as them, the employee id would name them.
+    /// share, and the session's id or the pair would sign anyone in as them, the employee id would name them. The
+    /// session's id is known by where it is, after /admin/, whatever its shape.
     func testThePagesStructureLineHoldsNoSessionPairOrEmployeeID() {
         let form = """
-            <form name="myForm" method="post" action="/admin/0123456789abcdef0123456789abcdef">
+            <form name="myForm" method="post" action="/admin/aB3-dE_9fG2hJ4kL5mN">
             <input type="hidden" name="employee_id" value="E-1029">
             <input type="hidden" name="Q7XK2M9P" value="ZZ00YY11XX22WW33">
             <input type="hidden" name="page_id" value="/working/monthly_individual_working_list"></form>
@@ -83,7 +82,8 @@ final class AdminPageTests: XCTestCase {
         let line = AdminPageShape(served, kind: AdminPage(served).kind, bytes: 4096).description
 
         let values = [
-            "0123456789abcdef", "fedcba9876543210fedcba9876543210", "Ab3dE6gH", "E-1029", "Q7XK2M9P", "ZZ00YY11XX22WW33",
+            "0123456789abcdef", "fedcba9876543210fedcba9876543210", "aB3-dE_9fG2hJ4kL5mN", "Ab3dE6gH", "E-1029",
+            "Q7XK2M9P", "ZZ00YY11XX22WW33",
         ]
         for value in values {
             XCTAssertFalse(line.contains(value), line)

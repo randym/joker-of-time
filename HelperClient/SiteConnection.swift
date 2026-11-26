@@ -7,12 +7,13 @@ import Foundation
 /// with its target's host and whether it was followed: never a path or a query, which may carry the session, nor a form.
 final class SiteConnection {
     /// An answer: where it came from, after any redirect, the request that got it (its method and host, as the hop's
-    /// line names it), its status, and its body decoded.
+    /// line names it), its status, and its body decoded, with the charset it was decoded in.
     struct Answer {
         let url: URL
         let hop: String
         let status: Int
         let text: String
+        let encoding: String.Encoding
     }
 
     /// The most of a body read, 8 MB: about thirty times the largest page the site serves (a month's timecard, 277 KB,
@@ -96,11 +97,26 @@ final class SiteConnection {
         let hop = redirects.hopInFlight
         log(.info, "\(hop): \(answer.statusCode)")
         try Self.check(answer.statusCode)
-        guard let body = try await Self.body(of: bytes),
-              let text = String(data: body, encoding: Self.encoding(named: answer.textEncodingName)) else {
+        let (text, encoding) = try await decodedBody(of: bytes, answering: hop, charset: answer.textEncodingName)
+        return Answer(url: answer.url ?? url, hop: hop, status: answer.statusCode, text: text, encoding: encoding)
+    }
+
+    /// The body as text in the charset the answer names. One past the cap, or not text in that charset, is not read,
+    /// and a line says which and its size: nothing of it reaches the page's line or the kept file.
+    private func decodedBody(
+        of bytes: URLSession.AsyncBytes, answering hop: String, charset: String?
+    ) async throws -> (String, String.Encoding) {
+        guard let body = try await Self.body(of: bytes) else {
+            log(.info, "\(hop): the answer runs past \(Self.bodyCap) bytes, so it is not read")
             throw SiteFailure.unexpectedAnswer
         }
-        return Answer(url: answer.url ?? url, hop: hop, status: answer.statusCode, text: text)
+        let encoding = Self.encoding(named: charset)
+        guard let text = String(data: body, encoding: encoding) else {
+            let named = charset ?? "utf-8"
+            log(.info, "\(hop): the answer's \(body.count) bytes are not text in \(named), so it is not read")
+            throw SiteFailure.unexpectedAnswer
+        }
+        return (text, encoding)
     }
 
     /// The body as it comes, up to the cap: nil past it, the rest never read.

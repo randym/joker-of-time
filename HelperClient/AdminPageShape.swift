@@ -9,8 +9,6 @@ import Foundation
 struct AdminPageShape: CustomStringConvertible {
     let description: String
 
-    /// A path segment of this many letters and digits or more is a session's id.
-    private static let sessionIDLength = 16
     private static let titleLength = 80
     private static let controlTags = ["input", "button", "select", "textarea"]
 
@@ -66,13 +64,9 @@ struct AdminPageShape: CustomStringConvertible {
         return name
     }
 
-    /// The path with each segment long enough to be a session's id shown as <id>.
+    /// The path with the segment after /admin/, the session's id, shown as <id>, as the kept file redacts it.
     private static func masked(_ path: String) -> String {
-        path.split(separator: "/", omittingEmptySubsequences: false).map { segment in
-            let isSessionID = segment.count >= sessionIDLength
-                && segment.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
-            return isSessionID ? "<id>" : String(segment)
-        }.joined(separator: "/")
+        UnrecognisedAnswerFile.sessionMasked(path, as: "<id>")
     }
 
     /// The links' count, and the page ids they name, each once, sorted.

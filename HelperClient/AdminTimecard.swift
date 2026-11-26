@@ -3,8 +3,8 @@ import Foundation
 /// The timecard, read on the admin side (requirements 11 to 15): signed in to with the account's credentials, on a
 /// connection made for one command, and reached only by what the site serves (its redirects and its forms), never by
 /// an address made here: the session may be carried in them. The sign-in lands on the timecard, and a later read asks
-/// for the address it landed at. After every hop it asks AdminPage what came and logs the page's structure; a page it
-/// can't read is kept for the user to look at.
+/// for the address it landed at. After every hop it asks AdminPage what came and logs the page's structure; a page that
+/// ends the command unknown is kept for the user to look at.
 final class AdminTimecard {
     /// What Safari asks for when it loads a page.
     private static let pageHeaders = ["Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"]
@@ -41,14 +41,14 @@ final class AdminTimecard {
 
     /// Reads the timecard again at the address the sign-in landed at, the site's own.
     func readAgain() async throws -> [TimecardRow] {
-        guard let last = last, let address = timecardAddress else { throw SiteFailure.unexpectedAnswer }
+        guard let last = last, let address = timecardAddress else { throw keptAsNotRead(.unexpectedAnswer) }
         let answer = try await connection.get(address, from: last.answer.url, headers: Self.pageHeaders)
         return try rows(on: load(answer))
     }
 
     /// Reads the previous period by the last page's own form, as its button sends it.
     func readPreviousPeriod() async throws -> [TimecardRow] {
-        guard let last = last, let form = last.page.previousPeriod else { throw SiteFailure.unexpectedAnswer }
+        guard let last = last, let form = last.page.previousPeriod else { throw keptAsNotRead(.unexpectedAnswer) }
         let answer = try await connection.post(
             form.fields, to: form.action, from: last.answer.url, headers: Self.pageHeaders
         )
@@ -74,7 +74,7 @@ final class AdminTimecard {
         switch load(answer).kind {
         case .signInForm(let form): return (form, answer.url)
         case .sessionExpired: throw SiteFailure.signedOut
-        case .timecard, .other: throw keptAsNotRead()
+        case .timecard, .other: throw keptAsNotRead(.unexpectedAnswer)
         }
     }
 
@@ -94,8 +94,8 @@ final class AdminTimecard {
         // The form back after our own post is a refusal, whatever it says: one missed would post the password again
         // at every sync, which may lock the account; whether the form does is not checked against the real site.
         case .signInForm: throw SiteFailure.signInRefused
-        case .sessionExpired: throw SiteFailure.sessionEndedAfterSignIn
-        case .other: throw keptAsNotRead()
+        case .sessionExpired: throw keptAsNotRead(.sessionEndedAfterSignIn)
+        case .other: throw keptAsNotRead(.unexpectedAnswer)
         }
     }
 
@@ -104,15 +104,16 @@ final class AdminTimecard {
     private func rows(on page: AdminPage) throws -> [TimecardRow] {
         switch page.kind {
         case .timecard(let rows): return rows
-        case .signInForm, .sessionExpired: throw SiteFailure.sessionEndedAfterSignIn
-        case .other: throw keptAsNotRead()
+        case .signInForm, .sessionExpired: throw keptAsNotRead(.sessionEndedAfterSignIn)
+        case .other: throw keptAsNotRead(.unexpectedAnswer)
         }
     }
 
-    /// The failure of a step whose answer can't be read, the answer kept.
-    private func keptAsNotRead() -> SiteFailure {
+    /// The failure of a step that ends the command unknown, the last answer kept: what the site served there is the
+    /// only record of why.
+    private func keptAsNotRead(_ failure: SiteFailure) -> SiteFailure {
         keepLastAnswer()
-        return .unexpectedAnswer
+        return failure
     }
 
     /// The answer read as a page of the admin side, which the next hop leads on from, its structure logged.

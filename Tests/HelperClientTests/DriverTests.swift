@@ -109,21 +109,26 @@ final class DriverTests: RemoteEmulatorTestCase {
     /// The admin side signed out after the command's own sign-in post ends the command unknown, and the recorder's
     /// session stays: its session-expired page where the sign-in lands, or its sign-in form where the previous period
     /// is read. A sign-in asked would sign in again and send the command again, the password posted to the admin form a
-    /// second time in it, and the form locks an account after failures.
+    /// second time in it, and the form locks an account after failures. Each page is kept, as every unknown end's is:
+    /// what the site served there is the only record of why.
     func testAnAdminPageSignedOutAfterTheSignInPostEndsTheCommandUnknown() throws {
         try mockState("timecard", "working-not-clocked-in")
         try mockState("yesterday", "22:00")
         try mockState("period", "begins-today")
+        let logged = Lines()
         let queue = HelperQueue<String>(
             site: site, unrecognisedAnswerFile: Self.unrecognisedAnswerFile, credentials: { .stored(Self.credentials) },
-            log: { _, _ in }, onEvent: { _ in }
+            log: { _, line in logged.append(line) }, onEvent: { _ in }
         )
         defer { queue.stop() }
+        let kept = { logged.all.filter { $0.hasPrefix("the admin answer not read is kept in ") }.count }
         guard case .success? = outcome(of: .sync, on: queue) else { return XCTFail("the first sync") }
         try mockState("fault", "admin-page-expired")
         XCTAssertEqual(outcome(of: .sync, on: queue), .failed(.unknown, nil), "the session-expired page at the landing")
+        XCTAssertEqual(kept(), 1, "the session-expired page at the landing kept")
         try mockState("fault", "admin-form-served-back")
         let clockOut = outcome(of: .clockOut, on: queue)
+        XCTAssertEqual(kept(), 2, "the sign-in form at the previous period kept")
 
         guard case .failed(.unknown, _)? = clockOut else {
             return XCTFail("the sign-in form at the previous period: \(String(describing: clockOut))")
@@ -189,20 +194,26 @@ final class DriverTests: RemoteEmulatorTestCase {
     }
 
     /// An answer whose body runs past the cap is an unexpected answer at its step, the rest never read: unbounded, a
-    /// body is held whole in memory, then copied and parsed whole.
+    /// body is held whole in memory, then copied and parsed whole. One line says why and its size, the only record of
+    /// it, and nothing is kept: the page last read is not the one that failed.
     func testABodyPastTheCapIsAnUnexpectedAnswer() async throws {
         try mockState("fault", "admin-timecard-oversized", String(SiteConnection.bodyCap + 1))
-        let (driver, _) = driver()
+        let (driver, logged) = driver()
         _ = await driver.answer(.authenticate, with: Self.credentials)
         let answer = await driver.answer(.command(.sync), with: Self.credentials)
 
         XCTAssertEqual(answer, .failed(.unknown, nil))
+        let pastTheCap = "the answer runs past \(SiteConnection.bodyCap) bytes, so it is not read"
+        XCTAssertEqual(logged.all.filter { $0.hasSuffix(pastTheCap) }.count, 1)
+        XCTAssertEqual(logged.all.filter { $0.hasPrefix("the admin answer not read is kept in ") }.count, 0)
     }
 
     /// An admin page of a shape not known is kept for the user to look at, under a comment naming its request: the
     /// page that failed a real sync can't be seen otherwise. Its session's parts are redacted, as a session id, a pair
     /// or a hidden value left in it would sign anyone who sees the file in as the user, and the rest is kept byte for
-    /// byte, to make a test page of. One line in the log names the file.
+    /// byte, to make a test page of. They are redacted wherever the page writes them: a script's escaped address, a
+    /// relative one, a query passed as a string of its own, a hidden value in any quotes or none; and script code is no
+    /// address, so nothing in it changes. One line in the log names the file.
     func testAnUnknownAdminPageIsKeptWithItsSessionRedacted() async throws {
         try mockState("fault", "admin-page-unknown")
         let (driver, logged) = driver()
@@ -215,7 +226,7 @@ final class DriverTests: RemoteEmulatorTestCase {
         )
         let secrets = [
             "0123456789abcdef0123456789abcdef", "/notice/confirm", "/notice/done", "ZZ00YY11XX22WW33", "E-1029",
-            "20261126",
+            "20261126", #"\/notice\/list"#, "T0KEN-5INGLE", "N0NCE-BARE",
         ]
         let redacted = secrets.reduce(served) { page, secret in
             page.replacingOccurrences(of: secret, with: "redacted")
