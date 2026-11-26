@@ -33,12 +33,13 @@ struct JokerOfTimeAppBeforeMacOS15: App {
     }
 }
 
-/// The scene SwiftUI's App needs, holding nothing: Settings is the controller's window alone, whose close saves. The app
-/// menu, on screen while the app is regular, opens that window from its Settings item.
+/// The scene SwiftUI's App needs. Settings is the controller's window alone, whose close saves: the scene's own window
+/// reaches the screen only when macOS restores one an earlier build saved open, and closes as it appears. The app menu,
+/// on screen while the app is regular, opens the controller's window from its Settings item.
 struct SettingsScene: Scene {
     var body: some Scene {
         Settings {
-            EmptyView()
+            ClosingItsWindow()
         }
         .commands {
             CommandGroup(replacing: .appSettings) {
@@ -48,6 +49,25 @@ struct SettingsScene: Scene {
                 .keyboardShortcut(",")
             }
         }
+    }
+}
+
+/// Closes the window it is shown in.
+private struct ClosingItsWindow: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        WindowClosingView()
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {}
+}
+
+private final class WindowClosingView: NSView {
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        // Called with none as the view leaves its window.
+        guard let window else { return }
+        // On main's next turn: not from inside the window's own setup.
+        DispatchQueue.main.async { window.close() }
     }
 }
 
