@@ -16,6 +16,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, ObservableObje
     private(set) var currentCredentialsUsername: String = ""
     private(set) var currentCredentialsPassword: String = ""
     private(set) var currentLoginFromRead = false
+    /// Set by restart() for the close it starts, and taken by that close.
+    private var restartOnClose = false
 
     private override init() {
         super.init()
@@ -61,15 +63,30 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, ObservableObje
         return true
     }
 
+    /// Only an app bundle can be opened again: `yarn start` runs the bare binary, started again by hand.
+    var canRestart: Bool {
+        Bundle.main.bundleURL.pathExtension == "app"
+    }
+
+    /// Closes Settings as the user's close does and relaunches once that close's save has finished: a quit with
+    /// Settings open closes no window, and the login and password typed there would be lost.
+    func restart() {
+        restartOnClose = true
+        window?.close()
+    }
+
     /// Closing Settings saves or clears the credentials its fields hold, off main. A change replaces whatever the queue
     /// signed in with, and the session read with it: the queue is stopped once, here, and the session reset. Then,
     /// changed or not, a sync when a login and a password are stored, as 1.1.0: asked after the save, it reads it.
     func windowWillClose(_ notification: Notification) {
+        let restarting = restartOnClose
+        restartOnClose = false
         CredentialsManager.shared.applySettings(
             login: currentCredentialsUsername, typedPassword: currentCredentialsPassword,
             loginFromRead: currentLoginFromRead
         ) { change in
             self.settingsApplied(change)
+            if restarting { self.relaunch() }
         }
     }
 
@@ -85,5 +102,23 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, ObservableObje
         }
         AppLogger.info("Settings: closed with credentials stored, syncing the timecard")
         AutomationController.shared.requestResync(source: .settingsClose)
+    }
+
+    /// Quits, and a shell opens the bundle again once this process has ended: the launch's single-instance check would
+    /// quit a copy opened while this one still runs. A shell that can't start leaves the app running.
+    private func relaunch() {
+        let shell = Process()
+        shell.executableURL = URL(fileURLWithPath: "/bin/sh")
+        shell.arguments = [
+            "-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$0\"",
+            Bundle.main.bundlePath, String(ProcessInfo.processInfo.processIdentifier)
+        ]
+        do {
+            try shell.run()
+        } catch {
+            AppLogger.error("Settings: restart could not start its shell: \(error)")
+            return
+        }
+        NSApplication.shared.terminate(nil)
     }
 }

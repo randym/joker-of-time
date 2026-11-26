@@ -75,30 +75,6 @@ struct SettingsView: View {
         )
     }
 
-    /// Only an app bundle can be opened again: `yarn start` runs the bare binary, started again by hand.
-    private var canRestart: Bool {
-        Bundle.main.bundleURL.pathExtension == "app"
-    }
-
-    /// Quits, and a shell opens the bundle again once this process has ended: the launch's single-instance check would
-    /// quit a copy opened while this one still runs. A shell that can't start leaves the app running.
-    private func restart() {
-        AppLogger.info("User: Settings Restart now")
-        let relaunch = Process()
-        relaunch.executableURL = URL(fileURLWithPath: "/bin/sh")
-        relaunch.arguments = [
-            "-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$0\"",
-            Bundle.main.bundlePath, String(ProcessInfo.processInfo.processIdentifier)
-        ]
-        do {
-            try relaunch.run()
-        } catch {
-            AppLogger.error("Settings: restart could not start its shell: \(error)")
-            return
-        }
-        NSApplication.shared.terminate(nil)
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .top, spacing: 16) {
@@ -228,8 +204,11 @@ struct SettingsView: View {
                                 Text(L10n.string("settings.language_restart_help"))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
-                                if canRestart {
-                                    Button(L10n.string("settings.restart_now")) { restart() }
+                                if settingsWindow.canRestart {
+                                    Button(L10n.string("settings.restart_now")) {
+                                        AppLogger.info("User: Settings Restart now")
+                                        settingsWindow.restart()
+                                    }
                                 }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)

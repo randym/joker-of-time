@@ -135,8 +135,10 @@ From the menu you can:
   One click. No browser.
 - **Sync Timecard**  
   Refresh from King of Time if you punched elsewhere.
+- **Open Timecard**  
+  See your timecard on King of Time, in your browser. You sign in there; the app passes nothing to it.
 - **Settings**  
-  Credentials, work hours, launch at login.
+  Credentials, work hours, launch at login, language.
 - **About**  
   Version and status.
 
@@ -193,6 +195,13 @@ No remembering required.
 
 It also syncs automatically when your Mac wakes from sleep.  
 Useful if, like many developers, you haven’t restarted in a suspiciously long time.
+
+### Language
+
+**Follow system**, the default, uses your Mac’s language when it’s English or Japanese, and English otherwise.  
+Or pick **English** or **日本語**.
+
+A change takes effect when the app restarts. **Restart now** does that for you.
 
 ---
 
