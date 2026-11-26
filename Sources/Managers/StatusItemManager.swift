@@ -243,7 +243,7 @@ final class StatusItemManager: NSObject {
     
     /// Screenshot mode: programmatically show menu for screenshot capture
     func showMenuForScreenshot() {
-        guard UserDefaults.standard.bool(forKey: "JokerOfTimeScreenshotMode") else { return }
+        guard ScreenshotMode.isOn else { return }
         guard let button = statusItem?.button else { return }
         let menu = buildMenu()
         menu.appearance = NSApp.appearance
@@ -333,18 +333,23 @@ final class StatusItemManager: NSObject {
         AppLogger.info("User: menu About")
         let session = SessionManager.shared
         let credentials = CredentialsManager.shared
-        let recorder = SiteAddresses.bundled.recorder
-        let host = recorder.host.map { host in recorder.port.map { "\(host):\($0)" } ?? host } ?? "—"
         AboutWindowController.shared.show(
             status: session.aboutStatusText,
-            host: host,
+            host: Self.aboutHost,
             username: credentials.hasStoredCredentials ? credentials.username : nil
         )
     }
-    
+
+    /// The recorder's host as About shows it; a sample in a screenshot launch, whose images are published.
+    private static var aboutHost: String {
+        guard !ScreenshotMode.isOn else { return "recorder.example" }
+        let recorder = SiteAddresses.bundled.recorder
+        return recorder.host.map { host in recorder.port.map { "\(host):\($0)" } ?? host } ?? "—"
+    }
+
     /// Screenshot mode: programmatically show About window for screenshot capture
     func showAboutForScreenshot() {
-        guard UserDefaults.standard.bool(forKey: "JokerOfTimeScreenshotMode") else { return }
+        guard ScreenshotMode.isOn else { return }
         openAbout()
     }
 

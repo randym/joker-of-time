@@ -32,11 +32,10 @@ struct StopWorkLate: PromptContent {
     /// Closed unanswered, the prompt is put away, not a clock-out: Keep working, which starts the nag again.
     static let closeButton: (any PromptButton.Type)? = KeepWorkingButton.self
 
-    /// Shown with how far past the planned end the sync that decided it read, when it is a minute or more; as a sample,
-    /// its close answers nothing.
+    /// Shown with how far past the planned end the sync that decided it read, when it is a minute or more.
     @MainActor
-    static func present(over: TimeOver?, asSample: Bool = false) {
-        PromptPresenter.present(content: Self.self, detail: over.map(overLine), asSample: asSample)
+    static func present(over: TimeOver?, showing: PromptShowing = .asked) {
+        PromptPresenter.present(content: Self.self, detail: over.map(overLine), showing: showing)
     }
 
     static func overLine(_ over: TimeOver) -> String {

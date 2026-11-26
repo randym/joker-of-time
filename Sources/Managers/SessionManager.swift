@@ -264,10 +264,10 @@ final class SessionManager: NSObject, ObservableObject {
         case .guardClockOutNotClockedIn: NotClockedIn.present()
         case .guardClockOutAlreadyClockedOut: AlreadyClockedOut.present()
         case .startWorkPrompt: StartWork.present()
-        case .stopWorkEarlyPrompt: PromptPresenter.present(content: StopWorkEarly.self, asSample: true)
-        case .stopWorkMetLimitPrompt: PromptPresenter.present(content: StopWorkOnTime.self, asSample: true)
+        case .stopWorkEarlyPrompt: PromptPresenter.present(content: StopWorkEarly.self, showing: .sample)
+        case .stopWorkMetLimitPrompt: PromptPresenter.present(content: StopWorkOnTime.self, showing: .sample)
         case .stopWorkOverLimitPrompt:
-            StopWorkLate.present(over: .hoursAndMinutes(hours: 1, minutes: 20), asSample: true)
+            StopWorkLate.present(over: .hoursAndMinutes(hours: 1, minutes: 20), showing: .sample)
         case .punchUnconfirmed:
             PromptPresenter.present(
                 content: PunchUnconfirmed.self, detail: L10n.string("alert.punch_unconfirmed.timecard", "09:00", "—")
@@ -294,23 +294,24 @@ final class SessionManager: NSObject, ObservableObject {
         case somethingWentWrong = "something-went-wrong"
     }
 
-    /// Show a dialog for screenshot capture. Works in production when screenshot mode is enabled.
+    /// Show a dialog for screenshot capture, as a sample: its answers go nowhere. Works in production when screenshot
+    /// mode is enabled.
     func showScreenshotDialog(_ kind: ScreenshotDialogKind) {
-        guard UserDefaults.standard.bool(forKey: "JokerOfTimeScreenshotMode") else { return }
+        guard ScreenshotMode.isOn else { return }
         switch kind {
-        case .startWork: StartWork.present()
-        case .stopWorkEarly: PromptPresenter.present(content: StopWorkEarly.self, asSample: true)
-        case .stopWorkOnTime: PromptPresenter.present(content: StopWorkOnTime.self, asSample: true)
-        case .stopWorkLate: StopWorkLate.present(over: .hoursAndMinutes(hours: 1, minutes: 20), asSample: true)
-        case .alreadyClockedIn: AlreadyClockedIn.present()
-        case .alreadyClockedOut: AlreadyClockedOut.present()
-        case .notClockedIn: NotClockedIn.present()
-        case .cannotClockOut: CannotClockOut.present()
-        case .credentialsRequired: CredentialsRequired.present()
-        case .loginFailed: LoginFailed.present()
-        case .networkOffline: NetworkOffline.present()
-        case .cannotReachSite: CannotReachSite.present()
-        case .somethingWentWrong: SomethingWentWrong.present()
+        case .startWork: PromptPresenter.present(content: StartWork.self, showing: .sample)
+        case .stopWorkEarly: PromptPresenter.present(content: StopWorkEarly.self, showing: .sample)
+        case .stopWorkOnTime: PromptPresenter.present(content: StopWorkOnTime.self, showing: .sample)
+        case .stopWorkLate: StopWorkLate.present(over: .hoursAndMinutes(hours: 1, minutes: 20), showing: .sample)
+        case .alreadyClockedIn: PromptPresenter.present(content: AlreadyClockedIn.self, showing: .sample)
+        case .alreadyClockedOut: PromptPresenter.present(content: AlreadyClockedOut.self, showing: .sample)
+        case .notClockedIn: PromptPresenter.present(content: NotClockedIn.self, showing: .sample)
+        case .cannotClockOut: PromptPresenter.present(content: CannotClockOut.self, showing: .sample)
+        case .credentialsRequired: PromptPresenter.present(content: CredentialsRequired.self, showing: .sample)
+        case .loginFailed: PromptPresenter.present(content: LoginFailed.self, showing: .sample)
+        case .networkOffline: PromptPresenter.present(content: NetworkOffline.self, showing: .sample)
+        case .cannotReachSite: PromptPresenter.present(content: CannotReachSite.self, showing: .sample)
+        case .somethingWentWrong: PromptPresenter.present(content: SomethingWentWrong.self, showing: .sample)
         }
     }
 }

@@ -116,17 +116,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func showScreenshotMenu() {
-        guard UserDefaults.standard.bool(forKey: "JokerOfTimeScreenshotMode") else { return }
+        guard ScreenshotMode.isOn else { return }
         StatusItemManager.shared.showMenuForScreenshot()
     }
 
     @objc private func showScreenshotAbout() {
-        guard UserDefaults.standard.bool(forKey: "JokerOfTimeScreenshotMode") else { return }
+        guard ScreenshotMode.isOn else { return }
         StatusItemManager.shared.showAboutForScreenshot()
     }
 
     @objc private func showScreenshotDialog(_ notification: Notification) {
-        guard UserDefaults.standard.bool(forKey: "JokerOfTimeScreenshotMode") else { return }
+        guard ScreenshotMode.isOn else { return }
         guard let dialogKindString = notification.userInfo?["dialogKind"] as? String,
               let dialogKind = SessionManager.ScreenshotDialogKind(rawValue: dialogKindString) else {
             return

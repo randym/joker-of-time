@@ -52,6 +52,12 @@ final class AutomationController: NSObject {
     }
 
     private func ask(_ command: AppCommand, retriesSoFar: Int) {
+        // A screenshot launch's one refusal: every command passes here, and a capture must not reach the user's
+        // timecard. Refused before the numbering, its asks are never counted.
+        guard !ScreenshotMode.isOn else {
+            AppLogger.info("Command: \(command) not asked: a screenshot launch asks the site nothing")
+            return
+        }
         let ask = numbering.ask(command, retriesSoFar: retriesSoFar)
         let networkConnected = PreflightState.shared.networkConnected
         AppLogger.info("Command: ask \(ask.number), \(command), \(retriesSoFar) retries so far")

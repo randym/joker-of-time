@@ -66,9 +66,7 @@ final class AppSettings: ObservableObject {
     private static let defaultLogLevelProd: LogLevel = .info
 
     private init() {
-        let defaults = UserDefaults.standard
-        
-        let prodStored = defaults.dictionary(forKey: Self.defaultsKeyProduction)
+        let prodStored = Self.saved(forKey: Self.defaultsKeyProduction)
 
         workdayHours = prodStored?["workdayHours"] as? Double ?? Self.defaultWorkdayHours
         runOnLogin = prodStored?["runOnLogin"] as? Bool ?? Self.defaultRunOnLogin
@@ -78,12 +76,22 @@ final class AppSettings: ObservableObject {
         
         guard AppEnvironment.isLocal else { return }
         
-        let devStored = defaults.dictionary(forKey: Self.defaultsKeyDev)
+        let devStored = Self.saved(forKey: Self.defaultsKeyDev)
 
         storedLogLevel = (devStored?["logLevel"] as? String).flatMap(LogLevel.init) ?? storedLogLevel
     }
 
+    /// The settings saved under the key; none in a screenshot launch, which shows the defaults: its images are
+    /// published, and the user's own choices stay out of them.
+    private static func saved(forKey key: String) -> [String: Any]? {
+        guard !ScreenshotMode.isOn else { return nil }
+        return UserDefaults.standard.dictionary(forKey: key)
+    }
+
     func save() {
+        // A screenshot launch saves nothing: a control touched in its Settings would write what that window shows over
+        // the user's own settings.
+        guard !ScreenshotMode.isOn else { return }
         let defaults = UserDefaults.standard
         
         let prodPayload: [String: Any] = [

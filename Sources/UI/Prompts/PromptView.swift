@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import Foundation
+import AppCore
 
 // MARK: - Icon
 
@@ -62,7 +63,8 @@ struct PromptView<Content: PromptContent>: View {
     let content: Content.Type
     /// A line under the message for what only this showing knows, such as a timecard.
     let detail: String?
-    
+    let showing: PromptShowing
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             // Icon + title + message
@@ -96,7 +98,7 @@ struct PromptView<Content: PromptContent>: View {
 
                     Button(buttonType.label) {
                         PromptPresenter.closeIfOpen()
-                        NotificationCenter.default.post(name: buttonType.notification, object: nil)
+                        showing.answer(buttonType.notification)
                     }.keyboardShortcut(shortcut)
                 }
             }
@@ -123,8 +125,11 @@ enum PromptPresenter {
     }
     
     /// Present a prompt with the given content, closing the one open first: one prompt at a time. A sample, from the
-    /// Develop menu or screenshot mode, is no prompt the session asked, so its close answers nothing. Call on main.
-    static func present<Content: PromptContent>(content: Content.Type, detail: String? = nil, asSample: Bool = false) {
+    /// Develop menu or a screenshot launch, is no prompt the session asked: its buttons and its close answer nothing.
+    /// Call on main.
+    static func present<Content: PromptContent>(
+        content: Content.Type, detail: String? = nil, showing: PromptShowing = .asked
+    ) {
         closeIfOpen()
         let panel = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: 420, height: 220),
@@ -137,11 +142,11 @@ enum PromptPresenter {
         panel.level = NSWindow.Level.statusBar
         panel.hidesOnDeactivate = false
         panel.contentMinSize = NSSize(width: 420, height: 220)
-        closeAnswer = asSample ? nil : Content.closeButton.map(PromptCloseAnswer.init)
+        closeAnswer = Content.closeButton.map { PromptCloseAnswer($0, showing: showing) }
         panel.delegate = closeAnswer
         currentPanel = panel
-        
-        let view = PromptView(content: content, detail: detail)
+
+        let view = PromptView(content: content, detail: detail, showing: showing)
         let hosting = NSHostingController(rootView: view)
         panel.contentViewController = hosting
         panel.center()
@@ -155,16 +160,18 @@ enum PromptPresenter {
 @MainActor
 private final class PromptCloseAnswer: NSObject, NSWindowDelegate {
     private let button: any PromptButton.Type
+    private let showing: PromptShowing
 
-    init(_ button: any PromptButton.Type) {
+    init(_ button: any PromptButton.Type, showing: PromptShowing) {
         self.button = button
+        self.showing = showing
     }
 
     /// Asked only when the user closes the panel (its close button, ⌘W), never when the presenter closes it for the
     /// next prompt: only the user's close is an answer.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         AppLogger.info("User: prompt closed by its close button")
-        NotificationCenter.default.post(name: button.notification, object: nil)
+        showing.answer(button.notification)
         return true
     }
 }
