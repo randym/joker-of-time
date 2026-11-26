@@ -286,12 +286,19 @@ final class StatusItemManager: NSObject {
             clockItem.target = self
             clockItem.isEnabled = readiness.punchesEnabled
             menu.addItem(clockItem)
+            menu.addItem(NSMenuItem.separator())
         }
 
         let syncItem = NSMenuItem(title: L10n.string("menu.sync"), action: #selector(sync), keyEquivalent: "")
         syncItem.target = self
         syncItem.isEnabled = readiness.syncEnabled
         menu.addItem(syncItem)
+
+        let timecardItem = NSMenuItem(
+            title: L10n.string("menu.open_timecard"), action: #selector(openTimecard), keyEquivalent: ""
+        )
+        timecardItem.target = self
+        menu.addItem(timecardItem)
         menu.addItem(NSMenuItem.separator())
 
         let settingsItem = NSMenuItem(title: L10n.string("menu.settings"), action: #selector(openSettings), keyEquivalent: ",")
@@ -354,6 +361,12 @@ final class StatusItemManager: NSObject {
     @objc private func sync() {
         AppLogger.info("User: menu Sync timecard")
         AutomationController.shared.requestResync(source: .manual)
+    }
+
+    /// Nothing of the app's session goes with it: the browser asks the user to sign in, unless it already has.
+    @objc private func openTimecard() {
+        AppLogger.info("User: menu Open Timecard")
+        NSWorkspace.shared.open(SiteAddresses.bundled.admin)
     }
 
     @objc func openSettings() {

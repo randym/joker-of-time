@@ -4,6 +4,7 @@
 "menu.clock_out" = "Clock Out";
 "menu.today_label" = "Today · %@";
 "menu.sync" = "Sync";
+"menu.open_timecard" = "Open Timecard";
 "menu.settings" = "Settings…";
 "menu.quit" = "Quit";
 

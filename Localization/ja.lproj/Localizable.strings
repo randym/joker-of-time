@@ -4,6 +4,7 @@
 "menu.clock_out" = "退勤";
 "menu.today_label" = "今日・%@";
 "menu.sync" = "同期";
+"menu.open_timecard" = "タイムカードを開く";
 "menu.settings" = "設定…";
 "menu.quit" = "終了";
 
