@@ -2,27 +2,30 @@
 <html lang="ja">
 <head>
   <meta charset="utf-8">
+  <meta name="csrf-token" content="C5RF-T0KEN">
   <title>KING OF TIME お知らせ</title>
+  <link rel="stylesheet" href="/css/admin/notice.css">
   <script src="/js/notice.js?v=20261126"></script>
 </head>
 <body class="htBlock-body specific-other_5">
   <div class="htBlock-mainContents">
     <p>お知らせを確認してください。</p>
     <a href="/admin/0123456789abcdef0123456789abcdef?page_id=/notice/confirm&amp;Q7XK2M9P=ZZ00YY11XX22WW33">確認</a>
+    <a href="https://s3.example/admin/0123456789abcdef0123456789abcdef?page_id=/notice/done&#38;Q7XK2M9P=ZZ00YY11XX22WW33">完了</a>
     <a href="list.php?Q7XK2M9P=ZZ00YY11XX22WW33">一覧</a>
     <button type="button" onclick="openWindow('/admin/0123456789abcdef0123456789abcdef', '/notice/print&amp;employee_id=E-1029&amp;Q7XK2M9P=ZZ00YY11XX22WW33')">印刷</button>
     <form name="noticeForm" method="post" action="/admin/0123456789abcdef0123456789abcdef">
-      <input type="text" name="comment" value="見ました">
+      <input type="text" name="login_id" value="L0GIN-ECHO">
       <input type="hidden" name="Q7XK2M9P" value="ZZ00YY11XX22WW33">
       <input type="hidden" name="employee_id" value="E-1029">
       <input type='hidden' name='token' value='T0KEN-5INGLE'>
       <input type=hidden name=nonce value=N0NCE-BARE>
-      <input type="submit" name="action_id" value="1">
     </form>
   </div>
   <script>
     document.forms.noticeForm.dataset.next = "/admin/0123456789abcdef0123456789abcdef?page_id=/notice/done&Q7XK2M9P=ZZ00YY11XX22WW33";
     var notice = {"back":"\/admin\/0123456789abcdef0123456789abcdef?page_id=\/notice\/list&Q7XK2M9P=ZZ00YY11XX22WW33"};
+    var print = "\/admin\/0123456789abcdef0123456789abcdef?page_id=\/notice\/list\u0026Q7XK2M9P=ZZ00YY11XX22WW33";
     t?n=1:r=2;e&&o=i;
   </script>
 </body>

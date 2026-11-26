@@ -2,29 +2,26 @@ import Foundation
 
 /// One line of an admin page's structure, logged for each page read, so a production run names a page the driver
 /// didn't know without the session or the account's values. It gives whether the markup parsed and its size, the
-/// page's own names (title, language, body class), what AdminPage made of it and each mark it reads it by, the forms by
-/// their names and controls, the links' page ids, and whether a script or a refresh moves the browser on by itself. The
-/// one value shown is a page_id, the site's name for a page. A path shows a session's id as <id>, a pair's key shows as
-/// <pair>, and no script's text is given: the timecard's scripts carry the company's code and the employee's id.
+/// lengths of the page's title, language and body class (never their text: a title may name the employee), what
+/// AdminPage made of it and each mark it reads it by, the forms by their names and controls, the links' page ids, and
+/// whether a script or a refresh moves the browser on by itself. The one value shown is a page_id, the site's name for
+/// a page. A path shows a session's id as <id>, a pair's key shows as <pair>, and no script's text is given: the
+/// timecard's scripts carry the company's code and the employee's id.
 struct AdminPageShape: CustomStringConvertible {
     let description: String
 
-    private static let titleLength = 80
     private static let controlTags = ["input", "button", "select", "textarea"]
 
     init(_ page: HTMLPage, kind: AdminPage.Kind, bytes: Int) {
         let elements = page.everyElement
         func first(_ tag: String) -> HTMLElement? { elements.first { $0.tag == tag } }
-        let title = first("title").map { String($0.text.prefix(Self.titleLength)) } ?? ""
-        let language = first("html")?.attribute("lang") ?? "none"
-        let bodyClass = first("body")?.attribute("class") ?? ""
         let marks = AdminPage.marks(on: page).map { "\($0.name) \(Self.yesOrNo($0.found))" }
         let refreshes = elements.contains(where: Self.isRefresh)
         let parts: [String] = [
             "parsed \(Self.yesOrNo(!elements.isEmpty)), \(elements.count) elements, \(bytes) bytes",
-            "title \"\(title)\"",
-            "lang \(language)",
-            "body class \"\(bodyClass)\"",
+            "title \(Self.length(of: first("title")?.text))",
+            "lang \(Self.length(of: first("html")?.attribute("lang")))",
+            "body class \(Self.length(of: first("body")?.attribute("class")))",
             "kind \(Self.name(of: kind))",
             "marks: \(marks.joined(separator: ", "))",
             Self.forms(in: elements, on: page.url),
@@ -56,10 +53,15 @@ struct AdminPageShape: CustomStringConvertible {
         return "forms \(forms.count): \(forms.joined(separator: " "))"
     }
 
-    /// A control's name; a pair's key, eight capitals and digits, as <pair>; a page_id with its value.
+    /// A text's length, or none when the page has none.
+    private static func length(of text: String?) -> String {
+        text.map { "\($0.count) characters" } ?? "none"
+    }
+
+    /// A control's name; a pair's key, eight letters and digits in any case, as <pair>; a page_id with its value.
     private static func control(_ control: HTMLElement) -> String? {
         guard let name = control.attribute("name"), !name.isEmpty else { return nil }
-        if name.range(of: "^[A-Z0-9]{8}$", options: .regularExpression) != nil { return "<pair>" }
+        if name.range(of: "^[A-Z0-9]{8}$", options: [.regularExpression, .caseInsensitive]) != nil { return "<pair>" }
         if name == "page_id" { return "page_id(\(control.attribute("value") ?? ""))" }
         return name
     }

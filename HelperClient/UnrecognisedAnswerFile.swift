@@ -1,29 +1,45 @@
 import Foundation
 
 /// Where the last admin answer the driver couldn't read is kept, for the user to look at and to make a test page of:
-/// its body as served, in its own charset, under a comment naming its request's method, host and status. Every part
-/// that carries the session is redacted, and the rest stays as served, so the page parses as it was served. Each
-/// answer kept replaces the last. Nothing of our request is written: no cookie, header or field.
+/// its body as served, in its own charset, under a comment naming its request's method, host and status. Each answer
+/// kept replaces the last. Nothing of our request is written: no cookie, header or field. The parts known to carry
+/// the session or the account are redacted, and the rest stays as served, so the page parses as it was served: the
+/// path segment after an address's leading /admin/, each query value in a quoted address, each input's value and the
+/// content of a meta named for a token or csrf. Patterns over a whole page can't be shown to catch every shape a page
+/// writes these in, so the redaction is best effort: the user reads the file before sharing it beyond their Mac.
 struct UnrecognisedAnswerFile {
     private static let redaction = "redacted"
     private static let patternOptions: String.CompareOptions = [.regularExpression, .caseInsensitive]
-    /// A query's name and its value, the name kept.
-    private static let queryValue = #"([?&][^&#"'\s<>=(){}?]+=)[^&#"'\s<>=(){};]+"#
+    /// What comes before a query's name: ? or &, or & escaped for HTML or for a script's string.
+    private static let querySeparator = #"(?:&amp;|&#38;|\\u0026|[?&])"#
+    /// A query's name and its value, the name kept. A value ends where the next name's separator starts.
+    private static let queryValue = #"(\#(querySeparator)[^&#"'\s<>=(){}?]+=)(?:(?!\\u0026)[^&#"'\s<>=(){};])+"#
     /// A quoted string with no whitespace that holds a query's name, an address in an attribute or a script: only
     /// there is a query redacted, so script code, such as `e&&o=i`, stays as served. A query may come without its ?, as
     /// a string of its own after its address's.
-    private static let quotedAddress = #""[^"\s]*[?&][^"\s=&]+=[^"\s]*"|'[^'\s]*[?&][^'\s=&]+=[^'\s]*'"#
+    private static let quotedAddress =
+        #""[^"\s]*\#(querySeparator)[^"\s=&]+=[^"\s]*"|'[^'\s]*\#(querySeparator)[^'\s=&]+=[^'\s]*'"#
     /// What a tag holds before its end, a quoted value taken whole: a `>` inside quotes doesn't end the tag.
     private static let insideTag = #"(?:[^>"']|"[^"]*"|'[^']*')"#
-    /// A hidden input, up to its value's first character.
-    private static let hiddenInputUpToItsValue =
-        #"(<input\b(?=\#(insideTag)*\stype\s*=\s*["']?hidden\b)\#(insideTag)*?\svalue\s*=\s*"#
-    /// A hidden input's value in double quotes, in single quotes or in none, its quotes kept.
-    private static let hiddenValues: [(pattern: String, template: String)] = [
-        (hiddenInputUpToItsValue + #"")[^"]+""#, "$1\(redaction)\""),
-        (hiddenInputUpToItsValue + #"')[^']+'"#, "$1\(redaction)'"),
-        (hiddenInputUpToItsValue + #")[^\s"'>]+"#, "$1\(redaction)"),
-    ]
+    /// An input, up to its value's first character: any input's, as a page may echo the login it was sent.
+    private static let inputUpToItsValue = #"(<input\b\#(insideTag)*?\svalue\s*=\s*"#
+    /// A meta whose name holds token or csrf, up to its content's first character.
+    private static let tokenMetaUpToItsContent =
+        #"(<meta\b(?=\#(insideTag)*\sname\s*=\s*["']?[^"'\s>]*(?:token|csrf))\#(insideTag)*?\scontent\s*=\s*"#
+    /// Each input's value and each token meta's content, in double quotes, single quotes or none, its quotes kept.
+    private static let attributeValues: [(pattern: String, template: String)] =
+        [inputUpToItsValue, tokenMetaUpToItsContent].flatMap { upToTheValue in
+            [
+                (pattern: upToTheValue + #"")[^"]+""#, template: "$1\(redaction)\""),
+                (pattern: upToTheValue + #"')[^']+'"#, template: "$1\(redaction)'"),
+                (pattern: upToTheValue + #")[^\s"'>]+"#, template: "$1\(redaction)"),
+            ]
+        }
+    /// The segment after /admin/ where /admin/ begins a path, the session's id: after a host, or after no folder's
+    /// name (no letter, digit, _ or escaping \ right before it), in an address or a script's escaped string. Under
+    /// another folder, as in /css/admin/, it is no session's.
+    private static let sessionSegment =
+        #"((?:(?<![\w\\])|(?://|\\/\\/)[a-z0-9.:-]+)(?:/|\\/)admin(?:/|\\/))[^/?#"'\s<>\\&]+"#
 
     let url: URL
 
@@ -40,22 +56,22 @@ struct UnrecognisedAnswerFile {
         try page.write(to: url, atomically: true, encoding: answer.encoding)
     }
 
-    /// The text with the path segment after /admin/, the session's id, given as `shown`: in an address, or in a
-    /// script's escaped string.
+    /// The text with the path segment after a leading /admin/, the session's id, given as `shown`.
     static func sessionMasked(_ text: String, as shown: String) -> String {
-        text.replacingOccurrences(
-            of: #"((?:/|\\/)admin(?:/|\\/))[^/?#"'\s<>\\&]+"#, with: "$1\(shown)", options: patternOptions
-        )
+        text.replacingOccurrences(of: sessionSegment, with: "$1\(shown)", options: patternOptions)
     }
 
-    /// The page with each part that carries the session redacted: the path segment after /admin/; every query value
-    /// in an address, its name kept; and every hidden input's value, its quotes kept.
+    /// The page with each part known to carry the session or the account redacted: the path segment after a leading
+    /// /admin/; every query value in a quoted address, its name kept; and every input's value and token meta's
+    /// content, its quotes kept.
     static func redacted(_ html: String) -> String {
         let addressesRedacted = replacingEach(quotedAddress, in: sessionMasked(html, as: redaction)) { address in
             address.replacingOccurrences(of: queryValue, with: "$1\(redaction)", options: patternOptions)
         }
-        return hiddenValues.reduce(addressesRedacted) { page, hiddenValue in
-            page.replacingOccurrences(of: hiddenValue.pattern, with: hiddenValue.template, options: patternOptions)
+        return attributeValues.reduce(addressesRedacted) { page, attributeValue in
+            page.replacingOccurrences(
+                of: attributeValue.pattern, with: attributeValue.template, options: patternOptions
+            )
         }
     }
 

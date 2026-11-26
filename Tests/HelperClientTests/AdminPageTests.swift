@@ -69,21 +69,22 @@ final class AdminPageTests: XCTestCase {
     }
 
     /// The line logged for each page names its structure and none of its values but a page_id: the log is the user's to
-    /// share, and the session's id or the pair would sign anyone in as them, the employee id would name them. The
-    /// session's id is known by where it is, after /admin/, whatever its shape.
+    /// share, and the session's id or the pair would sign anyone in as them, the employee's name or id would name them,
+    /// and a page's title may hold both. The session's id is known by where it is, after /admin/, whatever its shape,
+    /// and the pair's key by its shape, in any case.
     func testThePagesStructureLineHoldsNoSessionPairOrEmployeeID() {
         let form = """
             <form name="myForm" method="post" action="/admin/aB3-dE_9fG2hJ4kL5mN">
             <input type="hidden" name="employee_id" value="E-1029">
-            <input type="hidden" name="Q7XK2M9P" value="ZZ00YY11XX22WW33">
+            <input type="hidden" name="Ab3dE6gH" value="0123456789abcdef">
             <input type="hidden" name="page_id" value="/working/monthly_individual_working_list"></form>
             """
-        let served = html(Self.menu + form + Self.table)
+        let served = html(Self.menu + form + Self.table, title: "タイムカード 山田花子 (E-1029)")
         let line = AdminPageShape(served, kind: AdminPage(served).kind, bytes: 4096).description
 
         let values = [
             "0123456789abcdef", "fedcba9876543210fedcba9876543210", "aB3-dE_9fG2hJ4kL5mN", "Ab3dE6gH", "E-1029",
-            "Q7XK2M9P", "ZZ00YY11XX22WW33",
+            "山田花子",
         ]
         for value in values {
             XCTAssertFalse(line.contains(value), line)
@@ -94,8 +95,8 @@ final class AdminPageTests: XCTestCase {
         AdminPage(html(body))
     }
 
-    private func html(_ body: String) -> HTMLPage {
-        let html = #"<html><head><meta charset="utf-8"><title>made up</title></head><body>\#(body)</body></html>"#
+    private func html(_ body: String, title: String = "made up") -> HTMLPage {
+        let html = #"<html><head><meta charset="utf-8"><title>\#(title)</title></head><body>\#(body)</body></html>"#
         return HTMLPage(html: html, url: URL(string: "https://s3.example/admin/fedcba9876543210fedcba9876543210")!)
     }
 }
