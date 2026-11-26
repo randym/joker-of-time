@@ -24,15 +24,23 @@ check() {
   fi
 }
 
+# Given --mountPoint, diskutil image attach still mounted the volume in /Volumes, so the mount point is the one its output names
+attach_read_only() {
+  local attach_output
+  attach_output="$(diskutil image attach --readOnly --mountOptions nobrowse "$DMG_FINAL" 2>&1)"
+  local attach_status=$?
+  echo "$attach_output"
+  MOUNT_POINT="$(echo "$attach_output" | sed -n -E 's/^.*Apple_APFS_Volume[[:space:]]+(.*[^[:space:]])[[:space:]]*$/\1/p')"
+  [[ "$attach_status" -eq 0 && -n "$MOUNT_POINT" ]]
+}
+
 check "Validating the DMG's stapled notarization ticket" xcrun stapler validate "$DMG_FINAL"
 check "Checking the DMG with Gatekeeper" spctl -a -vv -t open --context context:primary-signature "$DMG_FINAL"
 
-MOUNT_POINT="$(mktemp -d)"
-if check "Attaching the DMG read-only" diskutil image attach --readOnly --mountOptions nobrowse --mountPoint "$MOUNT_POINT" "$DMG_FINAL"; then
+if check "Attaching the DMG read-only" attach_read_only; then
   check "Checking the app inside it with Gatekeeper" spctl -a -vv -t exec "$MOUNT_POINT/JokerOfTime.app"
   check "Ejecting the DMG" diskutil eject "$MOUNT_POINT"
 fi
-rmdir "$MOUNT_POINT"
 
 if [[ "$FAILED" -eq 1 ]]; then
   echo "Release checks failed (above)."
