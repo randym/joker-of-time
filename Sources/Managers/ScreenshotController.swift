@@ -89,7 +89,7 @@ final class ScreenshotController: NSObject {
         case .menu:
             showMenu()
             return nil
-        case .settings: return SettingsWindowController.shared.show(scrollingToLanguage: true)
+        case .settings: return SettingsWindowController.shared.show()
         case .about: return StatusItemManager.shared.showAbout()
         case .startWork: return PromptPresenter.present(content: StartWork.self, showing: .sample)
         case .stopWorkEarly: return PromptPresenter.present(content: StopWorkEarly.self, showing: .sample)

@@ -133,7 +133,7 @@ func capture(_ screen: String, into folder: String) -> Bool {
         print("  \(screen): no window in 10 s. Is it a screen the app shows? scripts/README-screenshots.md lists them.")
         return false
     }
-    // The window draws its first frame, and Settings scrolls to Language, just after it is shown.
+    // The window draws its first frame just after it is shown.
     Thread.sleep(forTimeInterval: 0.5)
     let path = "\(folder)/\(screen).png"
     guard run("/usr/sbin/screencapture", ["-x", "-l\(windowNumber)", path]) == 0 else {

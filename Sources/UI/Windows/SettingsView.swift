@@ -54,13 +54,6 @@ struct SettingsView: View {
         withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo("credentialsSection") }
     }
 
-    /// No animation: the screenshot capture that asks for it waits a fixed moment before its shot.
-    private func applyPendingLanguageScroll(_ proxy: ScrollViewProxy) {
-        guard settingsWindow.languageScrollPending else { return }
-        settingsWindow.languageScrollPending = false
-        proxy.scrollTo("languageSection", anchor: .bottom)
-    }
-
     /// The fields as Settings appears: both empty, then the login from a fresh read once one succeeds, marked as read; a
     /// failed read fills nothing. The read can wait on a keychain prompt: a login typed meanwhile is kept, unmarked.
     private func fillCredentials() {
@@ -221,7 +214,6 @@ struct SettingsView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .id("languageSection")
 
                         if AppEnvironment.isLocal {
                             GroupBox(L10n.string("settings.diagnostics")) {
@@ -244,12 +236,8 @@ struct SettingsView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 16)
-                    .onAppear {
-                        applyPendingFocus(proxy)
-                        applyPendingLanguageScroll(proxy)
-                    }
+                    .onAppear { applyPendingFocus(proxy) }
                     .onChange(of: settingsWindow.credentialsFocusPending) { _ in applyPendingFocus(proxy) }
-                    .onChange(of: settingsWindow.languageScrollPending) { _ in applyPendingLanguageScroll(proxy) }
                 }
             }
 

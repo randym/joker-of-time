@@ -10,9 +10,6 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, ObservableObje
     /// Set when Settings is shown for the credentials; the view focuses the login field as it appears, or at once when
     /// already open, and clears it.
     @Published var credentialsFocusPending = false
-    /// Set when Settings is shown for a screenshot of its Language setting; the view scrolls to it as it appears, or at
-    /// once when already open, and clears it.
-    @Published var languageScrollPending = false
 
     /// Current credentials field content, and whether a read that succeeded filled the login. Updated by SettingsView so
     /// we can save on close only when changed.
@@ -33,12 +30,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, ObservableObje
     }
 
     @discardableResult
-    func show(focusingCredentials: Bool = false, scrollingToLanguage: Bool = false) -> NSWindow {
+    func show(focusingCredentials: Bool = false) -> NSWindow {
         if focusingCredentials {
             credentialsFocusPending = true
-        }
-        if scrollingToLanguage {
-            languageScrollPending = true
         }
         if let w = window {
             NSApp.setActivationPolicy(.regular)
@@ -56,6 +50,11 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, ObservableObje
         )
         window.title = L10n.string("window.settings")
         window.contentViewController = hosting
+        if ScreenshotMode.isOn {
+            // A screenshot shows every section: the window opens at its content's whole height, its fitting size,
+            // where Settings otherwise opens at its smallest and scrolls.
+            window.setContentSize(hosting.view.fittingSize)
+        }
         window.delegate = self
         window.center()
         window.isReleasedWhenClosed = false

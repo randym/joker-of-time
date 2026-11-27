@@ -29,7 +29,7 @@ quit Joker of Time from its menu and open it again.
 
 ## Screens
 
-Captured by default, the ones the READMEs show: `settings` (with its Language setting in view), `start-work`,
+Captured by default, the ones the READMEs show: `settings` (with every section in view), `start-work`,
 `stop-work-on-time`, `stop-work-late` (with a sample "Over by 1h 20m") and `stop-work-early`.
 
 Named on the command line: `menu`, `about`, `already-clocked-in`, `already-clocked-out`, `not-clocked-in`,
