@@ -43,18 +43,16 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, ObservableObje
 
         let hosting = NSHostingController(rootView: SettingsView())
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 520, height: 660),
+            contentRect: .zero,
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
         )
         window.title = L10n.string("window.settings")
         window.contentViewController = hosting
-        if ScreenshotMode.isOn {
-            // A screenshot shows every section: the window opens at its content's whole height, its fitting size,
-            // where Settings otherwise opens at its smallest and scrolls.
-            window.setContentSize(hosting.view.fittingSize)
-        }
+        // The content view controller sizes the window to its view, not laid out yet: sized after it, and centred once
+        // sized, or the window is centred at 1×0 and grows from that corner.
+        window.setContentSize(Self.openingContentSize(of: window, showing: hosting.view))
         window.delegate = self
         window.center()
         window.isReleasedWhenClosed = false
@@ -64,6 +62,16 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, ObservableObje
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         return window
+    }
+
+    /// A screenshot shows every section at once: its window opens at the content's whole height, its fitting size.
+    /// Otherwise Settings scrolls what doesn't fit, so it opens at a set size, cut to what its screen shows.
+    private static func openingContentSize(of window: NSWindow, showing content: NSView) -> NSSize {
+        guard !ScreenshotMode.isOn else { return content.fittingSize }
+        let setSize = NSSize(width: 520, height: 660)
+        guard let visibleFrame = window.screen?.visibleFrame else { return setSize }
+        let tallestContent = window.contentRect(forFrameRect: visibleFrame).height
+        return NSSize(width: setSize.width, height: min(setSize.height, tallestContent))
     }
 
     /// Closes Settings as its Close button does, its save and sync with it.
