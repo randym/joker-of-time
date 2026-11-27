@@ -23,13 +23,15 @@ final class PreflightState: ObservableObject {
         siteReachable = reachable
     }
 
+    /// A screenshot takes the network and the site as available: the menu it publishes shows the app ready, whatever
+    /// the network of the Mac that captured it.
     var readiness: Readiness {
         let credentials = CredentialsManager.shared
         return Readiness(
-            networkConnected: networkConnected,
+            networkConnected: networkConnected || ScreenshotMode.isOn,
             credentialsStored: credentials.hasStoredCredentials,
             keychainFailed: credentials.keychainErrorMessage != nil,
-            siteReachable: siteReachable
+            siteReachable: siteReachable || ScreenshotMode.isOn
         )
     }
 }
