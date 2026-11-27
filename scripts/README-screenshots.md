@@ -37,5 +37,6 @@ Named on the command line: `menu`, `about`, `already-clocked-in`, `already-clock
 `something-went-wrong`. For `menu`, the app opens its own menu-bar menu and closes it 5 seconds later.
 
 Each is saved as `docs/screenshots/<language>/<screen>.png`. A screen the app doesn't know gets no window: the script
-says so after 10 seconds, carries on, and exits with an error at the end. Last, it lists the images in
-`docs/screenshots/en/` and `ja/` that the run didn't write, with the command that captures them again.
+says so after 10 seconds, carries on, and exits with an error at the end. Last, it lists every image in
+`docs/screenshots/en/` and `ja/` that the run didn't write, whatever its type, and the command that captures again the
+screens among them; an image that isn't a screen's `<screen>.png` gets no command.

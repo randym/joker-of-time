@@ -10,7 +10,7 @@ final class ScreenshotController: NSObject {
     static let shared = ScreenshotController()
 
     /// Each screen the script can ask for, by the name its image is saved under.
-    enum Screen: String {
+    enum Screen: String, CaseIterable {
         case menu
         case settings
         case about
@@ -42,7 +42,8 @@ final class ScreenshotController: NSObject {
         super.init()
     }
 
-    /// Listens for the script's requests, then tells it the launch is ready for them.
+    /// Listens for the script's requests, then tells it the launch is ready for them, naming the screens it shows: the
+    /// script offers to capture again only those.
     func start() {
         let center = DistributedNotificationCenter.default()
         // The app is an agent, rarely the active app, and an inactive app's distributed notifications are held.
@@ -55,7 +56,7 @@ final class ScreenshotController: NSObject {
             suspensionBehavior: .deliverImmediately
         )
         AppLogger.info("Screenshot: ready for the capture's requests")
-        center.post(name: Self.readyReply, object: nil)
+        center.post(name: Self.readyReply, object: nil, userInfo: ["screens": Screen.allCases.map(\.rawValue)])
     }
 
     @objc private func showRequested(_ request: Notification) {

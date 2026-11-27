@@ -5,6 +5,7 @@
 // says how to run it.
 
 import AppKit
+import UniformTypeIdentifiers
 
 let bundleIdentifier = "io.github.randym.JokerOfTime"
 let captureApp = "dist/JokerOfTime.app"
@@ -13,16 +14,19 @@ let locales = ["en", "ja"]
 /// The screens the READMEs show, captured when none is named.
 let readmeScreens = ["settings", "start-work", "stop-work-on-time", "stop-work-late", "stop-work-early"]
 
-/// What the capture's app has said: that its launch is ready, and the window each screen it showed is in.
+/// What the capture's app has said: that its launch is ready, with the screens it shows, and the window each screen it
+/// showed is in.
 final class AppReplies: NSObject {
     var isReady = false
+    /// Empty until a launch has said it is ready.
+    var knownScreens: Set<String> = []
     var windowNumbers: [String: Int] = [:]
 
     func listen() {
         let center = DistributedNotificationCenter.default()
         // Never held back: the capture waits on each of these.
         center.addObserver(
-            self, selector: #selector(ready), name: Notification.Name("JokerOfTimeScreenshotReady"), object: nil,
+            self, selector: #selector(ready(_:)), name: Notification.Name("JokerOfTimeScreenshotReady"), object: nil,
             suspensionBehavior: .deliverImmediately
         )
         center.addObserver(
@@ -31,7 +35,8 @@ final class AppReplies: NSObject {
         )
     }
 
-    @objc func ready() {
+    @objc func ready(_ reply: Notification) {
+        knownScreens = Set(reply.userInfo?["screens"] as? [String] ?? [])
         isReady = true
     }
 
@@ -157,34 +162,56 @@ func capture(_ screens: [String], in locale: String) -> [String] {
     return screens.filter { !capture($0, into: "\(screenshotsFolder)/\(locale)") }.map { "\(locale)/\($0)" }
 }
 
-/// The images in the locale's folder this run did not write, by screen name; a locale folder that isn't there holds
-/// none.
-func screensNotRefreshed(in locale: String, captured: Set<String>) -> [String] {
+/// The screen name the file's name gives, `<screen>.png`, matched without regard to case, as a Mac's volume matches
+/// names by default: a capture of menu writes over menu.PNG as over menu.png.
+func screenName(of fileName: String) -> String? {
+    let name = fileName.lowercased()
+    guard name.hasSuffix(".png") else { return nil }
+    return String(name.dropLast(".png".count))
+}
+
+/// The images in the locale's folder this run did not write, by file name: every image, whatever its type and its
+/// extension's case. A locale folder that isn't there holds none.
+func imagesNotRefreshed(in locale: String, captured: Set<String>) -> [String] {
     let folder = URL(fileURLWithPath: "\(screenshotsFolder)/\(locale)")
-    let images = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-    return images.filter { $0.pathExtension == "png" }
-        .map { $0.deletingPathExtension().lastPathComponent }
-        .filter { !captured.contains("\(locale)/\($0)") }
+    let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+    return files.filter { UTType(filenameExtension: $0.pathExtension.lowercased())?.conforms(to: .image) == true }
+        .map { $0.lastPathComponent }
+        .filter { fileName in
+            guard let screen = screenName(of: fileName) else { return true }
+            return !captured.contains("\(locale)/\(screen)")
+        }
         .sorted()
 }
 
-/// Lists, per locale, the images this run did not write, with the command that captures them again: an image an
-/// earlier run left looks no different from a new one.
+/// A file name as the list shows it: a control character shows as ?, as ls shows one, so no name can start a line
+/// that passes for the script's own or move the terminal's cursor.
+func shownInList(_ fileName: String) -> String {
+    fileName.unicodeScalars.map { $0.properties.generalCategory == .control ? "?" : String($0) }.joined()
+}
+
+/// Lists, per locale, the images this run did not write, then the command that captures again the screens among
+/// them: an image an earlier run left looks no different from a new one. Only a screen the app named goes in the
+/// command: any other name gets no window, and a file's name could hold a shell command.
 func listImagesNotRefreshed(captured: Set<String>) {
     let notRefreshed = locales.map { locale in
-        (locale: locale, screens: screensNotRefreshed(in: locale, captured: captured))
-    }.filter { !$0.screens.isEmpty }
+        (locale: locale, fileNames: imagesNotRefreshed(in: locale, captured: captured))
+    }.filter { !$0.fileNames.isEmpty }
     guard !notRefreshed.isEmpty else {
         let folders = locales.map { "\(screenshotsFolder)/\($0)/" }.joined(separator: " and ")
         print("\nEvery image in \(folders) is from this run.")
         return
     }
     print("\nNot refreshed by this run:")
-    for (locale, oldScreens) in notRefreshed {
-        print("  \(screenshotsFolder)/\(locale)/: \(oldScreens.map { "\($0).png" }.joined(separator: ", "))")
+    for (locale, fileNames) in notRefreshed {
+        print("  \(screenshotsFolder)/\(locale)/: \(fileNames.map(shownInList).joined(separator: ", "))")
     }
-    let screensToRefresh = Set(notRefreshed.flatMap { $0.screens }).sorted()
-    print("To refresh them: ./scripts/capture-screenshots.swift \(screensToRefresh.joined(separator: " "))")
+    let screensToRefresh = Set(notRefreshed.flatMap { $0.fileNames }.compactMap(screenName(of:)))
+        .intersection(replies.knownScreens)
+        .sorted()
+    guard !screensToRefresh.isEmpty else { return }
+    let command = "./scripts/capture-screenshots.swift " + screensToRefresh.joined(separator: " ")
+    print("To refresh the screens among them: \(command)")
 }
 
 FileManager.default.changeCurrentDirectoryPath(
