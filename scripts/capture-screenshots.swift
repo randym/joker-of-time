@@ -157,6 +157,36 @@ func capture(_ screens: [String], in locale: String) -> [String] {
     return screens.filter { !capture($0, into: "\(screenshotsFolder)/\(locale)") }.map { "\(locale)/\($0)" }
 }
 
+/// The images in the locale's folder this run did not write, by screen name; a locale folder that isn't there holds
+/// none.
+func screensNotRefreshed(in locale: String, captured: Set<String>) -> [String] {
+    let folder = URL(fileURLWithPath: "\(screenshotsFolder)/\(locale)")
+    let images = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+    return images.filter { $0.pathExtension == "png" }
+        .map { $0.deletingPathExtension().lastPathComponent }
+        .filter { !captured.contains("\(locale)/\($0)") }
+        .sorted()
+}
+
+/// Lists, per locale, the images this run did not write, with the command that captures them again: an image an
+/// earlier run left looks no different from a new one.
+func listImagesNotRefreshed(captured: Set<String>) {
+    let notRefreshed = locales.map { locale in
+        (locale: locale, screens: screensNotRefreshed(in: locale, captured: captured))
+    }.filter { !$0.screens.isEmpty }
+    guard !notRefreshed.isEmpty else {
+        let folders = locales.map { "\(screenshotsFolder)/\($0)/" }.joined(separator: " and ")
+        print("\nEvery image in \(folders) is from this run.")
+        return
+    }
+    print("\nNot refreshed by this run:")
+    for (locale, oldScreens) in notRefreshed {
+        print("  \(screenshotsFolder)/\(locale)/: \(oldScreens.map { "\($0).png" }.joined(separator: ", "))")
+    }
+    let screensToRefresh = Set(notRefreshed.flatMap { $0.screens }).sorted()
+    print("To refresh them: ./scripts/capture-screenshots.swift \(screensToRefresh.joined(separator: " "))")
+}
+
 FileManager.default.changeCurrentDirectoryPath(
     URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().path
 )
@@ -211,8 +241,10 @@ for locale in locales {
     copiesQuit = quitRunningCopies()
 }
 let ended = endCapture()
-if !notCaptured.isEmpty {
-    print("\nNot captured: \(notCaptured.joined(separator: ", ")).")
-}
+print(notCaptured.isEmpty
+      ? "\nCaptured \(screens.count * locales.count) images into \(screenshotsFolder)/."
+      : "\nNot captured: \(notCaptured.joined(separator: ", ")).")
+listImagesNotRefreshed(
+    captured: Set(locales.flatMap { locale in screens.map { "\(locale)/\($0)" } }).subtracting(notCaptured)
+)
 guard notCaptured.isEmpty, ended else { exit(1) }
-print("\nCaptured \(screens.count * locales.count) images into \(screenshotsFolder)/.")
