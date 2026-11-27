@@ -221,7 +221,6 @@ final class StatusItemManager: NSObject {
     }
 
     @objc private func showMenuOrCredentials() {
-        guard let button = statusItem?.button else { return }
         let event = NSApp.currentEvent
         if event?.type == .rightMouseUp { return }
         if let t = StatusItemManager.lastModalDismissTime,
@@ -232,7 +231,13 @@ final class StatusItemManager: NSObject {
         // Always show the normal menu; missing credentials are handled by
         // disabled actions + preflight/guards elsewhere so the user can
         // still access Quit and About.
-        let menu = buildMenu()
+        showMenu(buildMenu())
+    }
+
+    /// Opens the menu under the status item and returns once it has closed: until then it tracks its own events, with
+    /// the run loop in its event-tracking mode.
+    func showMenu(_ menu: NSMenu) {
+        guard let button = statusItem?.button else { return }
         menu.appearance = NSApp.appearance
         menu.popUp(
             positioning: nil,
@@ -241,7 +246,7 @@ final class StatusItemManager: NSObject {
         )
     }
 
-    private func buildMenu() -> NSMenu {
+    func buildMenu() -> NSMenu {
         let session = SessionManager.shared
         let readiness = PreflightState.shared.readiness
         let menu = NSMenu()

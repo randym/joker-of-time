@@ -32,9 +32,9 @@ quit Joker of Time from its menu and open it again.
 Captured by default, the ones the READMEs show: `settings` (with its Language setting in view), `start-work`,
 `stop-work-on-time`, `stop-work-late` (with a sample "Over by 1h 20m") and `stop-work-early`.
 
-Named on the command line: `about`, `already-clocked-in`, `already-clocked-out`, `not-clocked-in`,
+Named on the command line: `menu`, `about`, `already-clocked-in`, `already-clocked-out`, `not-clocked-in`,
 `cannot-clock-out`, `credentials-required`, `login-failed`, `network-offline`, `cannot-reach-site` and
-`something-went-wrong`.
+`something-went-wrong`. For `menu`, the app opens its own menu-bar menu and closes it 5 seconds later.
 
 Each is saved as `docs/screenshots/<language>/<screen>.png`. A screen the app doesn't know gets no window: the script
 says so after 10 seconds, carries on, and exits with an error at the end.

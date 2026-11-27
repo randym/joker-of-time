@@ -3,13 +3,15 @@ import AppCore
 
 /// A screenshot launch's side of the capture script (scripts/capture-screenshots.swift): shows the screen the script
 /// asks for, every prompt a sample, and answers with its window's number, so the script captures that window and no
-/// other; closes what it showed when asked. Started only on a screenshot launch: a normal launch hears none of it.
+/// other; closes what it showed when asked, and the menu by itself. Started only on a screenshot launch: a normal
+/// launch hears none of it.
 @MainActor
 final class ScreenshotController: NSObject {
     static let shared = ScreenshotController()
 
     /// Each screen the script can ask for, by the name its image is saved under.
     enum Screen: String {
+        case menu
         case settings
         case about
         case startWork = "start-work"
@@ -31,6 +33,10 @@ final class ScreenshotController: NSObject {
     private static let closeRequest = Notification.Name("JokerOfTimeScreenshotClose")
     private static let shownReply = Notification.Name("JokerOfTimeScreenshotShown")
     private static let readyReply = Notification.Name("JokerOfTimeScreenshotReady")
+    /// How long the menu stays open: past the script's capture, about a second after the answer (half a second for the
+    /// first frame, then screencapture), and well inside the 10 s it waits for the screen or the quit after it, which
+    /// the app may hear only once the menu has closed.
+    private static let menuHoldInterval: TimeInterval = 5
 
     private override init() {
         super.init()
@@ -58,11 +64,9 @@ final class ScreenshotController: NSObject {
             AppLogger.info("Screenshot: no screen named \"\(name)\"")
             return
         }
-        let window = show(screen)
-        AppLogger.info("Screenshot: \(name) shown in window \(window.windowNumber)")
-        DistributedNotificationCenter.default().post(
-            name: Self.shownReply, object: nil, userInfo: ["screen": name, "windowNumber": window.windowNumber]
-        )
+        // The menu is answered by its timer while it is open: showing it returns once it has closed.
+        guard let window = show(screen) else { return }
+        answer(screen, windowNumber: window.windowNumber)
     }
 
     @objc private func closeRequested() {
@@ -71,8 +75,20 @@ final class ScreenshotController: NSObject {
         SettingsWindowController.shared.close()
     }
 
-    private func show(_ screen: Screen) -> NSWindow {
+    /// Tells the script which window the screen is in.
+    private func answer(_ screen: Screen, windowNumber: Int) {
+        AppLogger.info("Screenshot: \(screen.rawValue) shown in window \(windowNumber)")
+        DistributedNotificationCenter.default().post(
+            name: Self.shownReply, object: nil, userInfo: ["screen": screen.rawValue, "windowNumber": windowNumber]
+        )
+    }
+
+    /// The window the screen is shown in; none for the menu, whose window the app does not hold.
+    private func show(_ screen: Screen) -> NSWindow? {
         switch screen {
+        case .menu:
+            showMenu()
+            return nil
         case .settings: return SettingsWindowController.shared.show(scrollingToLanguage: true)
         case .about: return StatusItemManager.shared.showAbout()
         case .startWork: return PromptPresenter.present(content: StartWork.self, showing: .sample)
@@ -89,5 +105,45 @@ final class ScreenshotController: NSObject {
         case .cannotReachSite: return PromptPresenter.present(content: CannotReachSite.self, showing: .sample)
         case .somethingWentWrong: return PromptPresenter.present(content: SomethingWentWrong.self, showing: .sample)
         }
+    }
+
+    /// Opens the menu as a click does and returns once it has closed. While it is open, its tracking keeps the run loop
+    /// in the event-tracking mode, where only timers in the common modes fire: the answer and the close come from two.
+    private func showMenu() {
+        let menu = StatusItemManager.shared.buildMenu()
+        let answering = Timer(
+            timeInterval: 0.1, target: self, selector: #selector(answerOnceMenuIsOpen(_:)), userInfo: nil, repeats: true
+        )
+        let closing = Timer(
+            timeInterval: Self.menuHoldInterval, target: self, selector: #selector(closeMenu(_:)), userInfo: menu,
+            repeats: false
+        )
+        RunLoop.main.add(answering, forMode: .common)
+        RunLoop.main.add(closing, forMode: .common)
+        StatusItemManager.shared.showMenu(menu)
+        answering.invalidate()
+        closing.invalidate()
+    }
+
+    @objc private func answerOnceMenuIsOpen(_ timer: Timer) {
+        guard let windowNumber = Self.openMenuWindowNumber() else { return }
+        timer.invalidate()
+        answer(.menu, windowNumber: windowNumber)
+    }
+
+    @objc private func closeMenu(_ timer: Timer) {
+        (timer.userInfo as? NSMenu)?.cancelTracking()
+    }
+
+    /// The open menu's window: the app's own on-screen window at the pop-up menu level, where neither the prompts and
+    /// About (the status bar level) nor Settings sit.
+    private static func openMenuWindowNumber() -> Int? {
+        let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
+        let processIdentifier = ProcessInfo.processInfo.processIdentifier
+        let menuWindow = windows.first { window in
+            window[kCGWindowOwnerPID as String] as? pid_t == processIdentifier
+                && window[kCGWindowLayer as String] as? Int == NSWindow.Level.popUpMenu.rawValue
+        }
+        return menuWindow?[kCGWindowNumber as String] as? Int
     }
 }
