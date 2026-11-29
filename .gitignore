@@ -6,12 +6,11 @@ node_modules/
 .env.*
 !.env.example
 
-# Generated mock timecard (run yarn mock:timecard <state> to regenerate)
-mock-site/timecard.html
-mock-site/.clock-state.json
-
 # mock site reference
 mock-site/reference/
+
+# remote-emulator runtime state (node scripts/write-remote-emulator-state.js, the mock server)
+remote-emulator/.*-state.json
 
 # Generated icon intermediates (yarn build:icons creates .icns from JokerOfTime_1024.png)
 assets/JokerOfTime.iconset/

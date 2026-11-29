@@ -1,7 +1,10 @@
 import AppKit
 import SwiftUI
+import AppCore
+import HelperClient
 
 /// Owns the menu bar status item and its normal dropdown menu. Updates the status item's image from SessionManager.
+@MainActor
 final class StatusItemManager: NSObject {
     static let shared = StatusItemManager()
 
@@ -44,16 +47,19 @@ final class StatusItemManager: NSObject {
 
     private func startIconUpdateTimer() {
         iconUpdateTimer?.invalidate()
-        iconUpdateTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
-            self?.updateIcon(force: false)
-        }
-        iconUpdateTimer?.tolerance = 0.05
-        RunLoop.main.add(iconUpdateTimer!, forMode: .common)
+        let timer = Timer(timeInterval: 0.25, target: self, selector: #selector(iconTimerFired), userInfo: nil, repeats: true)
+        timer.tolerance = 0.05
+        RunLoop.main.add(timer, forMode: .common)
+        iconUpdateTimer = timer
+    }
+
+    @objc private func iconTimerFired() {
+        updateIcon(force: false)
     }
 
     /// Resolved status for the menu bar: not ready (with reason) beats spinner beats working/idle. Call on main.
     private enum ResolvedStatus {
-        case notReady(reasonKey: String?, iconName: String?)
+        case notReady(NotReadyReason)
         case syncing
         case working
         case idle
@@ -61,12 +67,11 @@ final class StatusItemManager: NSObject {
 
     /// Read SessionManager + PreflightState → one resolved status. Not-ready wins over spinner so we show the right icon when a fetch fails and the alert pops.
     private static func resolveStatus() -> ResolvedStatus {
-        let preflight = PreflightState.shared
         let session = SessionManager.shared
-        if !preflight.canRunAutomation {
-            return .notReady(reasonKey: preflight.notReadyReasonKey, iconName: preflight.notReadyIconName)
+        if let reason = PreflightState.shared.readiness.notReadyReason {
+            return .notReady(reason)
         }
-        if session.isAutomationRunning {
+        if session.isCommandRunning {
             return .syncing
         }
         return session.isWorking ? .working : .idle
@@ -75,8 +80,8 @@ final class StatusItemManager: NSObject {
     /// Map resolved status to SF Symbol name and accessibility description. Not-ready uses preflight’s concrete icon/reason (no mapping here).
     private static func iconForStatus(_ status: ResolvedStatus) -> (symbolName: String, accessibilityDescription: String) {
         switch status {
-        case .notReady(reasonKey: _, iconName: let iconName):
-            return (iconName ?? "circle.slash", L10n.string("status.not_ready"))
+        case .notReady(let reason):
+            return (reason.iconName, L10n.string("status.not_ready"))
         case .syncing:
             return (progressIndicatorSymbolName, L10n.string("status.syncing"))
         case .working:
@@ -116,7 +121,7 @@ final class StatusItemManager: NSObject {
     /// Human-readable summary for today's status/span, based on SessionManager state.
     private static func todaySummaryBase(session: SessionManager) -> String {
         // If automation hasn't run yet, we may not know anything meaningful.
-        if session.isAutomationRunning {
+        if session.isCommandRunning {
             return L10n.string("status.fetching")
         }
 
@@ -150,21 +155,16 @@ final class StatusItemManager: NSObject {
             return L10n.string("status.today_non_working")
         }
 
-        // Fallback: show whatever raw label automation provided, or a dash.
-        if let raw = session.todayLabel, !raw.isEmpty {
-            return raw
-        }
         return "—"
     }
 
     private func startSpinnerTimer() {
         guard spinnerTimer == nil else { return }
         spinnerAngle = 0
-        spinnerTimer = Timer.scheduledTimer(withTimeInterval: 0.04, repeats: true) { [weak self] _ in
-            self?.tickSpinner()
-        }
-        spinnerTimer?.tolerance = 0.01
-        RunLoop.main.add(spinnerTimer!, forMode: .common)
+        let timer = Timer(timeInterval: 0.04, target: self, selector: #selector(tickSpinner), userInfo: nil, repeats: true)
+        timer.tolerance = 0.01
+        RunLoop.main.add(timer, forMode: .common)
+        spinnerTimer = timer
         tickSpinner()
     }
 
@@ -175,8 +175,8 @@ final class StatusItemManager: NSObject {
 
     private static let progressIndicatorSymbolName = "progress.indicator"
 
-    private func tickSpinner() {
-        guard statusItem?.button != nil, SessionManager.shared.isAutomationRunning else {
+    @objc private func tickSpinner() {
+        guard statusItem?.button != nil, SessionManager.shared.isCommandRunning else {
             stopSpinnerTimer()
             return
         }
@@ -220,11 +220,7 @@ final class StatusItemManager: NSObject {
         return image
     }
 
-    /// No-op for compatibility (normal menu dismisses on its own).
-    func closePopover() {}
-
     @objc private func showMenuOrCredentials() {
-        guard let button = statusItem?.button else { return }
         let event = NSApp.currentEvent
         if event?.type == .rightMouseUp { return }
         if let t = StatusItemManager.lastModalDismissTime,
@@ -235,20 +231,13 @@ final class StatusItemManager: NSObject {
         // Always show the normal menu; missing credentials are handled by
         // disabled actions + preflight/guards elsewhere so the user can
         // still access Quit and About.
-        let menu = buildMenu()
-        menu.appearance = NSApp.appearance
-        menu.popUp(
-            positioning: nil,
-            at: NSPoint(x: -10, y: button.bounds.height + 10),
-            in: button
-        )
+        showMenu(buildMenu())
     }
-    
-    /// Screenshot mode: programmatically show menu for screenshot capture
-    func showMenuForScreenshot() {
-        guard UserDefaults.standard.bool(forKey: "JokerOfTimeScreenshotMode") else { return }
+
+    /// Opens the menu under the status item and returns once it has closed: until then it tracks its own events, with
+    /// the run loop in its event-tracking mode.
+    func showMenu(_ menu: NSMenu) {
         guard let button = statusItem?.button else { return }
-        let menu = buildMenu()
         menu.appearance = NSApp.appearance
         menu.popUp(
             positioning: nil,
@@ -257,13 +246,9 @@ final class StatusItemManager: NSObject {
         )
     }
 
-    private func buildMenu() -> NSMenu {
+    func buildMenu() -> NSMenu {
         let session = SessionManager.shared
-        let credentials = CredentialsManager.shared
-        let preflight = PreflightState.shared
-        let canRun = preflight.canRunAutomation
-        let notReadyKey = preflight.notReadyReasonKey
-        let isOffline = (notReadyKey == "preflight.network_offline")
+        let readiness = PreflightState.shared.readiness
         let menu = NSMenu()
 
         let aboutItem = NSMenuItem(title: L10n.string("menu.about"), action: #selector(openAbout), keyEquivalent: "")
@@ -272,8 +257,8 @@ final class StatusItemManager: NSObject {
         menu.addItem(NSMenuItem.separator())
 
         // When done for the day, don’t show an actionable Clock In (can’t clock in again until tomorrow).
-        if !canRun, let reasonKey = notReadyKey {
-            let reason = L10n.string(reasonKey)
+        if let notReadyReason = readiness.notReadyReason {
+            let reason = L10n.string(notReadyReason.reasonKey)
             let notReadyItem = NSMenuItem(title: "\(L10n.string("status.not_ready")) — \(reason)", action: nil, keyEquivalent: "")
             notReadyItem.isEnabled = false
             menu.addItem(notReadyItem)
@@ -289,22 +274,28 @@ final class StatusItemManager: NSObject {
 
         if !session.isDoneForTheDay {
             let clockTitle = session.isWorking ? L10n.string("menu.clock_out") : L10n.string("menu.clock_in")
-            let clockEnabled = canRun && credentials.hasStoredCredentials && (session.isWorking || !session.isDoneForTheDay)
             let clockItem = NSMenuItem(title: clockTitle, action: session.isWorking ? #selector(clockOut) : #selector(clockIn), keyEquivalent: "")
             clockItem.target = self
-            clockItem.isEnabled = clockEnabled
+            clockItem.isEnabled = readiness.punchesEnabled
             menu.addItem(clockItem)
+            menu.addItem(NSMenuItem.separator())
         }
 
         let syncItem = NSMenuItem(title: L10n.string("menu.sync"), action: #selector(sync), keyEquivalent: "")
         syncItem.target = self
-        syncItem.isEnabled = canRun && credentials.hasStoredCredentials
+        syncItem.isEnabled = readiness.syncEnabled
         menu.addItem(syncItem)
+
+        let timecardItem = NSMenuItem(
+            title: L10n.string("menu.open_timecard"), action: #selector(openTimecard), keyEquivalent: ""
+        )
+        timecardItem.target = self
+        menu.addItem(timecardItem)
         menu.addItem(NSMenuItem.separator())
 
         let settingsItem = NSMenuItem(title: L10n.string("menu.settings"), action: #selector(openSettings), keyEquivalent: ",")
         settingsItem.target = self
-        settingsItem.isEnabled = !isOffline
+        settingsItem.isEnabled = readiness.settingsEnabled
         menu.addItem(settingsItem)
 
         if AppEnvironment.isLocal {
@@ -330,29 +321,28 @@ final class StatusItemManager: NSObject {
         return menu
     }
 
-    @objc private func openAbout() {
+    @objc func openAbout() {
         AppLogger.info("User: menu About")
+        showAbout()
+    }
+
+    /// About, with the session's status, the recorder's host and the login stored; answers its window.
+    @discardableResult
+    func showAbout() -> NSWindow {
         let session = SessionManager.shared
         let credentials = CredentialsManager.shared
-        let baseURL = AppSettings.shared.kotBaseURL
-        let host: String
-        if !baseURL.isEmpty, let url = URL(string: baseURL), let h = url.host, !h.isEmpty {
-            host = url.port.map { "\(h):\($0)" } ?? h
-        } else {
-            host = "—"
-        }
-        AboutWindowController.shared.show(
+        return AboutWindowController.shared.show(
             status: session.aboutStatusText,
-            host: host.isEmpty ? "—" : host,
-            username: credentials.hasStoredCredentials ? credentials.username : nil,
-            nodeVersion: AutomationInvoker.shared.nodeVersionForAbout
+            host: Self.aboutHost,
+            username: credentials.hasStoredCredentials ? credentials.username : nil
         )
     }
-    
-    /// Screenshot mode: programmatically show About window for screenshot capture
-    func showAboutForScreenshot() {
-        guard UserDefaults.standard.bool(forKey: "JokerOfTimeScreenshotMode") else { return }
-        openAbout()
+
+    /// The recorder's host as About shows it; a sample in a screenshot launch, whose images are published.
+    private static var aboutHost: String {
+        guard !ScreenshotMode.isOn else { return "recorder.example" }
+        let recorder = SiteAddresses.bundled.recorder
+        return recorder.host.map { host in recorder.port.map { "\(host):\($0)" } ?? host } ?? "—"
     }
 
     @objc private func clockIn() {
@@ -370,7 +360,13 @@ final class StatusItemManager: NSObject {
         AutomationController.shared.requestResync(source: .manual)
     }
 
-    @objc private func openSettings() {
+    /// Nothing of the app's session goes with it: the browser asks the user to sign in, unless it already has.
+    @objc private func openTimecard() {
+        AppLogger.info("User: menu Open Timecard")
+        NSWorkspace.shared.open(SiteAddresses.bundled.admin)
+    }
+
+    @objc func openSettings() {
         AppLogger.info("User: menu Settings")
         SettingsWindowController.shared.show()
     }
@@ -381,7 +377,7 @@ final class StatusItemManager: NSObject {
         SessionManager.shared.showTestAlert(kind)
     }
 
-    @objc private func quit() {
+    @objc func quit() {
         AppLogger.info("User: menu Quit")
         NSApplication.shared.terminate(nil)
     }

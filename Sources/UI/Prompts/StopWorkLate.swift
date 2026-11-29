@@ -1,5 +1,7 @@
+import AppKit
 import Foundation
 import SwiftUI
+import AppCore
 
 struct StopWorkLate: PromptContent {
     static let icon: PromptIcon = .symbolWithGradient(
@@ -28,4 +30,21 @@ struct StopWorkLate: PromptContent {
     }
     
     static let buttons: [any PromptButton.Type] = [KeepWorkingButton.self, ClockOutButton.self]
+    /// Closed unanswered, the prompt is put away, not a clock-out: Keep working, which starts the nag again.
+    static let closeButton: (any PromptButton.Type)? = KeepWorkingButton.self
+
+    /// Shown with how far past the planned end the sync that decided it read, when it is a minute or more.
+    @MainActor @discardableResult
+    static func present(over: TimeOver?, showing: PromptShowing = .asked) -> NSPanel {
+        PromptPresenter.present(content: Self.self, detail: over.map(overLine), showing: showing)
+    }
+
+    static func overLine(_ over: TimeOver) -> String {
+        switch over {
+        case .minutes(let minutes):
+            return L10n.string("stop_work.over.by_minutes", minutes)
+        case .hoursAndMinutes(let hours, let minutes):
+            return L10n.string("stop_work.over.by_hours_minutes", hours, minutes)
+        }
+    }
 }

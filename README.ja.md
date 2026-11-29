@@ -102,9 +102,8 @@ Webベースのタイムカードに出勤・退勤を打刻する作業は、
 
 ## インストール
 
-- **macOS Tahoe** と **Node.js 24.11.0** で動作確認済み
-- 自動化ヘルパーの実行に Node が必要です
-- 他のOSやNodeバージョンでも動く可能性はありますが未検証です
+- **macOS Tahoe** で動作確認済み
+- 他の macOS バージョンでも動く可能性はありますが未検証です
 
 [Releases](https://github.com/randym/joker-of-time/releases) から **DMG** をダウンロードし、
 
@@ -135,7 +134,6 @@ Webベースのタイムカードに出勤・退勤を打刻する作業は、
 | **利用不可（ネットワーク切断）** | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/not_ready_network_offline_dark.png"><img src="docs/icons/not_ready_network_offline_light.png" alt="Wi-Fi error" width="24"/></picture> | Mac がオフラインのため、自動処理を実行しません |
 | **利用不可（Keychain エラー）** | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/not_ready_keychain_error_dark.png"><img src="docs/icons/not_ready_keychain_error_light.png" alt="Keychain error" width="24"/></picture> | Keychain の問題で認証情報を読み書きできません |
 | **利用不可（サイトに接続できない）** | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/not_ready_cannot_reach_site_dark.png"><img src="docs/icons/not_ready_cannot_reach_site_light.png" alt="Site unreachable" width="24"/></picture> | この Mac から King of Time のサイトに接続できません |
-| **利用不可（その他）** | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/not_ready_other_dark.png"><img src="docs/icons/not_ready_other_light.png" alt="Generic not-ready" width="24"/></picture> | ヘルパー未検出などの事前チェック失敗。詳細はアラートを参照してください |
 
 正常に動いていれば、このアプリの存在を忘れるはずです。  
 それが理想の状態です。
@@ -152,8 +150,10 @@ Joker of Time はメニューバーに常駐し、基本的には静かにして
   ワンクリック。ブラウザ不要。
 - **タイムカード同期**  
   他の場所で打刻した場合の更新
+- **タイムカードを開く**  
+  ブラウザで King of Time のタイムカードを確認（ログインはブラウザで。アプリからは何も渡しません）
 - **Settings**  
-  認証情報、勤務時間、ログイン時起動
+  認証情報、勤務時間、ログイン時起動、言語
 - **About**  
   バージョンや状態の確認
 
@@ -210,6 +210,13 @@ King of Time の打刻サイトと同じものです。
 
 また、スリープ復帰時に自動同期を行います。  
 長い間再起動していないMacでも安心です。
+
+### 言語
+
+デフォルトの **システムに従う** では、Macの言語が英語か日本語ならその言語で、それ以外は英語で表示します。  
+**English** または **日本語** も選べます。
+
+変更はアプリの再起動後に反映されます。**今すぐ再起動** ですぐに切り替えられます。
 
 ---
 

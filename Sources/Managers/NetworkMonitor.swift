@@ -11,22 +11,9 @@ final class NetworkMonitor {
     private let monitor: NWPathMonitor
     private let queue = DispatchQueue(label: "io.github.randym.JokerOfTime.network")
 
-    /// True when the current path is satisfied (network available). Updates on path changes; read from any thread.
-    private(set) var isConnected: Bool = true {
-        didSet {
-            if oldValue != isConnected {
-                DispatchQueue.main.async { [weak self] in
-                    guard let self else { return }
-                    AppLogger.info("Network: \(self.isConnected ? "connected" : "offline")")
-                    NotificationCenter.default.post(
-                        name: Self.connectivityDidChangeNotification,
-                        object: self,
-                        userInfo: ["isConnected": self.isConnected]
-                    )
-                }
-            }
-        }
-    }
+    /// Whether the last path seen was satisfied: read and written only on the monitor's queue. Main hears each change
+    /// as the value it changed to, in the notification.
+    private var isConnected: Bool = true
 
     private init() {
         monitor = NWPathMonitor()
@@ -35,8 +22,19 @@ final class NetworkMonitor {
     /// Start observing. Call once at launch (e.g. from AppDelegate).
     func start() {
         monitor.pathUpdateHandler = { [weak self] path in
-            self?.isConnected = (path.status == .satisfied)
+            self?.pathChanged(connected: path.status == .satisfied)
         }
         monitor.start(queue: queue)
+    }
+
+    private func pathChanged(connected: Bool) {
+        guard connected != isConnected else { return }
+        isConnected = connected
+        DispatchQueue.main.async {
+            AppLogger.info("Network: \(connected ? "connected" : "offline")")
+            NotificationCenter.default.post(
+                name: Self.connectivityDidChangeNotification, object: nil, userInfo: ["isConnected": connected]
+            )
+        }
     }
 }

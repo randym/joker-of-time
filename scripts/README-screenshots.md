@@ -1,84 +1,42 @@
 # Screenshot Capture Script
 
-Automatically captures screenshots of all windows and dialogs in both English and Japanese locales.
+Captures the READMEs' screenshots in English and Japanese into `docs/screenshots/en/` and `docs/screenshots/ja/`.
 
-## Prerequisites
+## Before the first run
 
-### 1. Accessibility Permissions
+The script needs **Screen Recording** for the app you run it from (Terminal, Cursor, …): System Settings >
+Privacy & Security > Screen & System Audio Recording. Quit and reopen that app after allowing it. Without it the
+script says so and stops before building anything.
 
-The script needs Accessibility permissions to control the app and capture screenshots.
+## Running it
 
-**To grant permissions:**
-
-1. Open **System Settings** (or **System Preferences** on older macOS)
-2. Go to **Privacy & Security** > **Accessibility**
-3. Click the **+** button and add:
-   - **Terminal** (if running from Terminal)
-   - **Cursor** (if running from Cursor)
-   - Or the app you're using to run this script
-4. Make sure it's **enabled** (checkbox checked)
-
-**Quick link to open Accessibility settings:**
-```bash
-open 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility'
-```
-
-### 2. Screen Recording Permissions (may be required)
-
-Some macOS versions also require Screen Recording permissions:
-1. Go to **Privacy & Security** > **Screen Recording**
-2. Enable for the same app (Terminal/Cursor/etc.)
-
-## Usage
+From the repo:
 
 ```bash
-./scripts/capture-screenshots.swift
+./scripts/capture-screenshots.swift                         # the five screens the READMEs show
+./scripts/capture-screenshots.swift about login-failed      # only the screens named
 ```
 
-The script will:
-1. Build the app in production mode (no dev-only UI)
-2. Launch the app with English locale
-3. Capture menu bar menu, Settings, About, and all 14 dialogs
-4. Quit and restart with Japanese locale
-5. Capture all screenshots again
-6. Save to `screenshots/en/` and `screenshots/ja/` directories
+The script builds the production app, quits your running Joker of Time, and opens the build in screenshot mode,
+once per language. In that mode the app shows each screen as a sample: it syncs nothing, punches nothing, shows a
+sample login, and neither reads nor changes your settings, keychain or login item. The app tells the script which
+window each screen is in, and `screencapture` captures that window. At the end the script quits the build and opens
+your Joker of Time again; Ctrl-C or closing the terminal does the same. If Joker of Time won't quit within 10
+seconds, the capture stops; if it still runs at the end, the script tells you to quit it and open yours.
 
-## Output
+If the script is killed in a way it can't catch (`kill -9`, say), the build may be left running in your menu bar:
+quit Joker of Time from its menu and open it again.
 
-Screenshots are saved with consistent naming:
-- `menu.png` - Menu bar dropdown menu
-- `settings.png` - Settings window (production version)
-- `about.png` - About window
-- `start-work.png` - Start work prompt
-- `stop-work-early.png` - Stop work (early) prompt
-- `stop-work-on-time.png` - Stop work (on time) prompt
-- `stop-work-late.png` - Stop work (late/overtime) prompt
-- `already-clocked-in.png` - Already clocked in alert
-- `already-clocked-out.png` - Already clocked out alert
-- `not-clocked-in.png` - Not clocked in alert
-- `cannot-clock-out.png` - Cannot clock out alert
-- `credentials-required.png` - Credentials required prompt
-- `login-failed.png` - Login failed alert
-- `network-offline.png` - Network offline alert
-- `cannot-reach-site.png` - Cannot reach site alert
-- `node-not-found.png` - Node.js not found alert
-- `something-went-wrong.png` - Something went wrong alert
+## Screens
 
-## Troubleshooting
+Captured by default, the ones the READMEs show: `settings` (with every section in view), `start-work`,
+`stop-work-on-time`, `stop-work-late` (with a sample "Over by 1h 20m") and `stop-work-early`.
 
-**"Accessibility permissions required" error:**
-- Grant Accessibility permissions as described above
-- Make sure the app you're running the script from is enabled
+Named on the command line: `menu`, `about`, `already-clocked-in`, `already-clocked-out`, `not-clocked-in`,
+`cannot-clock-out`, `credentials-required`, `login-failed`, `network-offline`, `cannot-reach-site` and
+`something-went-wrong`. For `menu`, the app opens its own menu-bar menu and closes it 5 seconds later.
 
-**"Failed to capture window" errors:**
-- Make sure Screen Recording permissions are granted
-- Try running the script again (timing issues)
-
-**"Dialog window not found" warnings:**
-- The app may need more time to initialize
-- Check that screenshot mode is enabled (the script sets this automatically)
-- Verify the app is running in production mode
-
-**Menu capture fails:**
-- Make sure the menu bar menu is visible when capturing
-- The script waits for the menu to appear, but timing can vary
+Each is saved as `docs/screenshots/<language>/<screen>.png`. A screen the app doesn't know gets no window: the script
+says so after 10 seconds, carries on, and exits with an error at the end. Last, it lists every image in
+`docs/screenshots/en/` and `ja/` that the run didn't write, whatever its type, and the command that captures again the
+screens among them; an image that isn't a screen's `<screen>.png` gets no command.

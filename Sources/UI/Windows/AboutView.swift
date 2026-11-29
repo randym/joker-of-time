@@ -5,7 +5,6 @@ struct AboutView: View {
     let status: String
     let host: String
     let username: String?
-    let nodeVersion: String
 
     private var version: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
@@ -23,7 +22,6 @@ struct AboutView: View {
         return [
             L10n.string("about.build", env),
             L10n.string("about.os", os),
-            L10n.string("about.node", nodeVersion),
             L10n.string("about.status", status),
             L10n.string("about.host", host),
             loggedIn,

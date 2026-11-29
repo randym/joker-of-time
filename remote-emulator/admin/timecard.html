@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <title>KING OF TIME タイムカード</title>
+</head>
+<body>
+  <div class="htBlock-body">
+    <div class="htBlock-header"><div class="htBlock-header_menuBody">{{menu}}</div></div>
+    <div class="htBlock-mainContents">
+      <form name="myForm" method="post" action="/admin/{{id}}">
+        <input type="text" id="select_year_month_picker" value="{{year}}/{{month}}">
+        <input type="hidden" name="year" id="year" value="{{year}}">
+        <input type="hidden" name="month" id="month" value="{{month}}">
+        <input type="submit" name="before_month" id="before_month" value="前月" style="display: none">
+        <input type="submit" name="next_month" id="next_month" value="翌月" style="display: none">
+        <input type="checkbox" name="show_record_address_flag" id="show_record_address_flag" value="1" checked>
+        <input type="checkbox" name="holiday_detail_type" id="holiday_detail_type" value="1">
+        <input type="hidden" name="{{key}}" value="{{value}}">
+        <input type="hidden" name="page_id" value="/working/monthly_individual_working_list">
+        <input type="hidden" name="year" id="selected_year" value="">
+        <input type="hidden" name="month" id="selected_month" value="">
+        <input type="submit" name="action_id" id="action_10" value="10" style="display: none">
+      </form>
+      <div class="htBlock-box specific-box">
+        <div class="htBlock-adjastableTableF">
+          <div class="htBlock-adjastableTableF_inner">
+            <table>
+              <thead><tr><th data-ht-sort-index="WORK_DAY"><p>日付</p></th><th data-ht-sort-index="WORK_DAY_TYPE"><p>勤務日種別</p></th></tr></thead>
+              <tbody>
+{{rows}}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

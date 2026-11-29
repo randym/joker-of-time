@@ -15,10 +15,28 @@ let package = Package(
     targets: [
         .executableTarget(
             name: "JokerOfTime",
+            dependencies: ["HelperClient", "AppCore"],
             path: "Sources",
             swiftSettings: [
                 .unsafeFlags(["-parse-as-library"])
             ]
+        ),
+        .target(
+            name: "HelperClient",
+            path: "HelperClient"
+        ),
+        .target(
+            name: "AppCore",
+            dependencies: ["HelperClient"],
+            path: "AppCore"
+        ),
+        .testTarget(
+            name: "HelperClientTests",
+            dependencies: ["HelperClient"]
+        ),
+        .testTarget(
+            name: "AppCoreTests",
+            dependencies: ["AppCore", "HelperClient"]
         )
     ]
 )

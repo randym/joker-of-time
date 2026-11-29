@@ -1,15 +1,14 @@
 import SwiftUI
 import AppKit
+import AppCore
 
 struct SettingsView: View {
     @ObservedObject private var settings = AppSettings.shared
     @ObservedObject private var credentials = CredentialsManager.shared
+    @ObservedObject private var settingsWindow = SettingsWindowController.shared
     @State private var credentialsUsername: String = ""
     @State private var credentialsPassword: String = ""
-    @State private var kotURLText: String = ""
-    @FocusState private var urlFieldFocused: Bool
-    @State private var nodePathText: String = ""
-    @FocusState private var nodePathFieldFocused: Bool
+    @State private var loginFromRead = false
     @FocusState private var credentialsUsernameFocused: Bool
 
     private var workdayHoursBinding: Binding<Double> {
@@ -20,7 +19,7 @@ struct SettingsView: View {
                 let rounded = (clamped * 2).rounded() / 2
                 settings.workdayHours = rounded
                 settings.save()
-                SessionManager.shared.rescheduleTimersIfClockedIn()
+                SessionManager.shared.workdayChanged()
             }
         )
     }
@@ -47,6 +46,34 @@ struct SettingsView: View {
     }
 
     private let headerIconSize: CGFloat = 48
+
+    private func applyPendingFocus(_ proxy: ScrollViewProxy) {
+        guard settingsWindow.credentialsFocusPending else { return }
+        settingsWindow.credentialsFocusPending = false
+        credentialsUsernameFocused = true
+        withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo("credentialsSection") }
+    }
+
+    /// The fields as Settings appears: both empty, then the login from a fresh read once one succeeds, marked as read; a
+    /// failed read fills nothing. The read can wait on a keychain prompt: a login typed meanwhile is kept, unmarked.
+    private func fillCredentials() {
+        credentialsUsername = ""
+        credentialsPassword = ""
+        loginFromRead = false
+        publishCredentials()
+        CredentialsManager.shared.load { read in
+            guard let login = read.loginToShow, credentialsUsername.isEmpty else { return }
+            credentialsUsername = login
+            loginFromRead = true
+            publishCredentials()
+        }
+    }
+
+    private func publishCredentials() {
+        SettingsWindowController.shared.setCurrentCredentials(
+            username: credentialsUsername, password: credentialsPassword, loginFromRead: loginFromRead
+        )
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -93,9 +120,7 @@ struct SettingsView: View {
                                     TextField(L10n.string("credentials.login_id"), text: $credentialsUsername)
                                         .textFieldStyle(.roundedBorder)
                                         .focused($credentialsUsernameFocused)
-                                        .onChange(of: credentialsUsername) { _ in
-                                            SettingsWindowController.shared.setCurrentCredentials(username: credentialsUsername, password: credentialsPassword)
-                                        }
+                                        .onChange(of: credentialsUsername) { _ in publishCredentials() }
                                 }
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(L10n.string("credentials.password"))
@@ -103,9 +128,7 @@ struct SettingsView: View {
                                         .foregroundStyle(.secondary)
                                     SecureField(L10n.string("credentials.password"), text: $credentialsPassword, prompt: Text(credentials.hasStoredCredentials ? L10n.string("credentials.masked") : L10n.string("credentials.password")))
                                         .textFieldStyle(.roundedBorder)
-                                        .onChange(of: credentialsPassword) { _ in
-                                            SettingsWindowController.shared.setCurrentCredentials(username: credentialsUsername, password: credentialsPassword)
-                                        }
+                                        .onChange(of: credentialsPassword) { _ in publishCredentials() }
                                 }
                                 if let status = credentials.keychainErrorMessage {
                                     Text(status)
@@ -114,13 +137,7 @@ struct SettingsView: View {
                                 }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .onAppear {
-                                if let creds = CredentialsManager.shared.loadCredentials() {
-                                    credentialsUsername = creds.username
-                                }
-                                credentialsPassword = ""
-                                SettingsWindowController.shared.setCurrentCredentials(username: credentialsUsername, password: credentialsPassword)
-                            }
+                            .onAppear { fillCredentials() }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .id("credentialsSection")
@@ -166,43 +183,39 @@ struct SettingsView: View {
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
 
+                        // Language (production + local)
+                        GroupBox(L10n.string("settings.section.language")) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Picker(L10n.string("settings.section.language"), selection: Binding(
+                                    get: { settings.language },
+                                    set: { newValue in
+                                        AppLogger.info("User: Settings language \(newValue.rawValue)")
+                                        settings.language = newValue
+                                        settings.save()
+                                    }
+                                )) {
+                                    ForEach(LanguageChoice.allCases, id: \.self) { choice in
+                                        Text(L10n.string("settings.language.\(choice.rawValue)")).tag(choice)
+                                    }
+                                }
+                                .pickerStyle(.menu)
+                                .labelsHidden()
+                                .fixedSize()
+                                Text(L10n.string("settings.language_restart_help"))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                if settingsWindow.canRestart {
+                                    Button(L10n.string("settings.restart_now")) {
+                                        AppLogger.info("User: Settings Restart now")
+                                        settingsWindow.restart()
+                                    }
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
                         if AppEnvironment.isLocal {
-                            GroupBox(L10n.string("settings.kot")) {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text(L10n.string("settings.url"))
-                                        .font(.subheadline)
-                                    TextField(L10n.string("settings.url"), text: $kotURLText)
-                                        .textFieldStyle(.roundedBorder)
-                                        .focused($urlFieldFocused)
-                                        .onChange(of: kotURLText) { newValue in
-                                            SettingsWindowController.shared.setCurrentURLString(newValue)
-                                            settings.kotBaseURL = newValue
-                                            settings.save()
-                                        }
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .id("urlSection")
-
-                            GroupBox(L10n.string("settings.node")) {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text(L10n.string("settings.node_path"))
-                                        .font(.subheadline)
-                                    TextField(L10n.string("settings.node_path"), text: $nodePathText)
-                                        .textFieldStyle(.roundedBorder)
-                                        .focused($nodePathFieldFocused)
-                                        .onChange(of: nodePathText) { newValue in
-                                            settings.nodePath = newValue
-                                            settings.save()
-                                            _ = AutomationInvoker.shared.performStartupNodeCheck()
-                                        }
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .id("nodePathSection")
-
                             GroupBox(L10n.string("settings.diagnostics")) {
                                 Picker(L10n.string("settings.log_level"), selection: Binding(
                                     get: { settings.logLevel },
@@ -223,14 +236,8 @@ struct SettingsView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 16)
-                    .onReceive(NotificationCenter.default.publisher(for: .settingsFocusNodePathField)) { _ in
-                        nodePathFieldFocused = true
-                        withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo("nodePathSection") }
-                    }
-                    .onReceive(NotificationCenter.default.publisher(for: .settingsFocusCredentialsField)) { _ in
-                        credentialsUsernameFocused = true
-                        withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo("credentialsSection") }
-                    }
+                    .onAppear { applyPendingFocus(proxy) }
+                    .onChange(of: settingsWindow.credentialsFocusPending) { _ in applyPendingFocus(proxy) }
                 }
             }
 
@@ -240,9 +247,6 @@ struct SettingsView: View {
                 Spacer()
                 Button(L10n.string("settings.close")) {
                     AppLogger.info("User: Settings Close tapped")
-                    if AppEnvironment.isLocal {
-                        SettingsWindowController.shared.setCurrentURLString(kotURLText)
-                    }
                     NSApplication.shared.keyWindow?.close()
                 }
                 .keyboardShortcut(.cancelAction)
@@ -251,22 +255,6 @@ struct SettingsView: View {
             }
         }
         .frame(minWidth: 480, minHeight: 380)
-        .onAppear {
-            if let creds = CredentialsManager.shared.loadCredentials() {
-                credentialsUsername = creds.username
-            }
-            credentialsPassword = ""
-            SettingsWindowController.shared.setCurrentCredentials(username: credentialsUsername, password: credentialsPassword)
-            if AppEnvironment.isLocal {
-                kotURLText = settings.kotBaseURL
-                SettingsWindowController.shared.setCurrentURLString(settings.kotBaseURL)
-                nodePathText = settings.nodePath.isEmpty ? (AutomationInvoker.shared.resolvedNodePath ?? "") : settings.nodePath
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .settingsFocusURLField)) { _ in
-            guard AppEnvironment.isLocal else { return }
-            urlFieldFocused = true
-        }
     }
 }
 

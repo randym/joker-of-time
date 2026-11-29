@@ -6,8 +6,6 @@ const net = require("net");
 const { spawn, execSync } = require("child_process");
 const chokidar = require("chokidar");
 
-const MOCK_PORT = 4301;
-
 function isPortInUse(port) {
   return new Promise((resolve) => {
     const s = net.createConnection(port, "127.0.0.1");
@@ -38,6 +36,8 @@ function loadEnvLocal() {
   return env;
 }
 
+const MOCK_PORT = Number({ ...process.env, ...loadEnvLocal() }.MOCK_PORT || 4301);
+
 function run(cmd, args, opts = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, args, {
@@ -61,11 +61,6 @@ function runAsync(cmd, args, opts = {}) {
   return child;
 }
 
-function buildHelper() {
-  const buildEnv = { ...process.env, KEEP_LOG: "1" };
-  return run("node", ["scripts/build-dist.js"], { env: buildEnv }).then(() => run("node", ["scripts/inject-env.js", "local"]));
-}
-
 let mockProcess = null;
 let swiftProcess = null;
 
@@ -81,7 +76,7 @@ function startMock() {
     }
     const env = { ...process.env, ...loadEnvLocal() };
     console.log("[start-dev] Starting mock KOT server on port " + MOCK_PORT + "...");
-    mockProcess = runAsync("node", [path.join(rootDir, "scripts", "serve-mock.js")], { env: { ...env, MOCK_PORT: String(MOCK_PORT) }, stdio: "inherit" });
+    mockProcess = runAsync("node", [path.join(rootDir, "scripts", "serve-remote-emulator.js")], { env: { ...env, MOCK_PORT: String(MOCK_PORT) }, stdio: "inherit" });
     mockProcess.on("exit", (code) => {
       if (mockProcess && code !== 0) {
         console.log("[start-dev] Mock server exited: " + code);
@@ -142,10 +137,17 @@ function copyLocalizationToBuildDir() {
   }
 }
 
+// Where King of Time is for the app, from .env.local, into the debug binary's folder, which is its bundle's place.
+function writeSiteJson() {
+  const buildDir = getSwiftBuildBinPath();
+  if (!buildDir) return Promise.reject(new Error("swift build --show-bin-path named no folder for site.json"));
+  return run("node", ["scripts/write-site-json.js", "local", buildDir]);
+}
+
 function startSwift() {
   copyLocalizationToBuildDir();
   const swiftEnv = { ...process.env, ...loadEnvLocal() };
-  console.log("[start-dev] Running Swift app (KOT_BASE_URL from .env.local)...");
+  console.log("[start-dev] Running Swift app (site.json from .env.local)...");
   swiftProcess = runAsync("swift", ["run", "JokerOfTime"], { env: swiftEnv });
   swiftProcess.on("exit", (code) => {
     if (swiftProcess) console.log("[start-dev] Swift app exited:", code);
@@ -153,33 +155,20 @@ function startSwift() {
   });
 }
 
+// A site.json that can't be written leaves the running app as it is.
 function restartSwift() {
-  stopSwift().then(() => startSwift());
-}
-
-function debounce(fn, ms) {
-  let t;
-  return () => {
-    clearTimeout(t);
-    t = setTimeout(fn, ms);
-  };
+  writeSiteJson()
+    .then(() => stopSwift())
+    .then(() => startSwift())
+    .catch((err) => console.error("[start-dev]", err.message));
 }
 
 function main() {
-  console.log("[start-dev] Building helper and injecting local env...");
-  buildHelper()
-    .then(async () => {
-      if (!fs.existsSync(path.join(rootDir, ".dev", "cli.js"))) {
-        console.error("[start-dev] Helper build failed: .dev/cli.js not found");
-        process.exit(1);
-      }
-      const timecardPath = path.join(rootDir, "mock-site", "timecard.html");
-      if (!fs.existsSync(timecardPath)) {
-        console.log("[start-dev] Generating mock timecard (run 'yarn timecard <state>' to change state)...");
-        await run("node", ["scripts/prep-mock-timecard.js", "working-not-clocked-in"]).catch(() => {});
-      }
+  run("swift", ["build", "-c", "debug"])
+    .catch(() => {})
+    .then(() => writeSiteJson())
+    .then(() => {
       startMock();
-      await run("swift", ["build", "-c", "debug"]).catch(() => {});
       setTimeout(() => startSwift(), 800);
 
       // Swift rebuild is triggered only when tmp/swift-rebuild.trigger is touched (e.g. after you finish editing Sources/).
@@ -188,30 +177,17 @@ function main() {
       if (!fs.existsSync(triggerDir)) fs.mkdirSync(triggerDir, { recursive: true });
       fs.writeFileSync(swiftRebuildTrigger, new Date().toISOString() + "\n", "utf8");
 
-      const DEBOUNCE_MS = 2000;
-
       const onTriggerChange = () => {
         console.log("[start-dev] Swift rebuild trigger — stopping Swift app, then starting new one.");
         restartSwift();
       };
 
-      const onSrcChange = debounce(() => {
-        console.log("[start-dev] src/ changed — rebuilding helper, stopping Swift app, then starting new one.");
-        buildHelper()
-          .then(() => restartSwift())
-          .catch((err) => console.error("[start-dev]", err.message));
-      }, DEBOUNCE_MS);
-
       chokidar
         .watch(swiftRebuildTrigger, { ignoreInitial: true })
         .on("all", () => onTriggerChange());
 
-      chokidar
-        .watch(path.join(rootDir, "src"), { ignoreInitial: true })
-        .on("all", () => onSrcChange());
-
-      // Don't watch mock-site: the server serves files from disk, so edits are reflected on the next request without restarting.
-      console.log("[start-dev] Swift restart: only on touch tmp/swift-rebuild.trigger. Also watching src/.");
+      // Don't watch remote-emulator: the server serves files from disk, so edits are reflected on the next request without restarting.
+      console.log("[start-dev] Swift restart: only on touch tmp/swift-rebuild.trigger.");
     })
     .catch((err) => {
       console.error("[start-dev]", err.message);

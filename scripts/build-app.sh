@@ -17,12 +17,17 @@ done
 if [[ "$NOTARIZE" -eq 1 && -z "${NOTARY_KEYCHAIN_PROFILE:-}" ]]; then
   export NOTARY_KEYCHAIN_PROFILE="AC_PASSWORD_KEY"
 fi
+DIST_DIR="$REPO_ROOT/dist"
+mkdir -p "$DIST_DIR"
+# First, before anything is built or removed: the app reads where King of Time is from site.json alone, so a missing
+# or refused address in .env.$ENV stops the build here.
+echo "Writing site.json from .env.$ENV..."
+node scripts/write-site-json.js "$ENV" "$DIST_DIR"
+
 echo "Building release binary..."
 swift build -c release
 
 BINARY=".build/release/JokerOfTime"
-DIST_DIR="$REPO_ROOT/dist"
-mkdir -p "$DIST_DIR"
 APP_NAME="$DIST_DIR/JokerOfTime.app"
 CONTENTS="$APP_NAME/Contents"
 MACOS="$CONTENTS/MacOS"
@@ -41,11 +46,12 @@ mkdir -p "$RESOURCES"
 VERSION=$(node -p "require('$REPO_ROOT/package.json').version || '1.0.0'")
 cp "$BINARY" "$MACOS/JokerOfTime"
 cp "$REPO_ROOT/Info.plist" "$CONTENTS/"
-/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$CONTENTS/Info.plist"
-/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $VERSION" "$CONTENTS/Info.plist"
+/usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $VERSION" "$CONTENTS/Info.plist"
+/usr/libexec/PlistBuddy -c "Add :CFBundleVersion string $VERSION" "$CONTENTS/Info.plist"
 chmod +x "$MACOS/JokerOfTime"
 
 echo -n "$ENV" > "$RESOURCES/environment.txt"
+mv "$DIST_DIR/site.json" "$RESOURCES/site.json"
 
 # Localization (.lproj must be in Contents/Resources for NSLocalizedString)
 if [[ -d "$REPO_ROOT/Localization" ]]; then
@@ -67,29 +73,6 @@ elif [[ -f "$REPO_ROOT/assets/JokerOfTime-AppIcon.png" ]]; then
   cp "$REPO_ROOT/assets/JokerOfTime-AppIcon.png" "$RESOURCES/AppIcon.png"
 fi
 
-echo "Building helper into Resources..."
-OUT_DIR="$RESOURCES" node scripts/build-dist.js
-
-# Automation files are required; missing = build error (no runtime check in shipped app)
-if [[ ! -f "$RESOURCES/cli.js" ]]; then
-  echo "Build failed: automation files missing — cli.js not found in Resources. Fix the helper build and re-run."
-  exit 1
-fi
-
-echo "Injecting env from .env.$ENV into Resources..."
-(cd "$REPO_ROOT" && DIST_DIR="$RESOURCES" node scripts/inject-env.js "$ENV")
-
-cp -R "$REPO_ROOT/node_modules" "$RESOURCES/"
-cat > "$RESOURCES/package.json" << EOF
-{"name":"joker-of-time-helper","version":"$VERSION","main":"cli.js","private":true}
-EOF
-
-# Verify automation files again after copy (automation files missing = build error)
-if [[ ! -f "$RESOURCES/cli.js" || ! -f "$RESOURCES/package.json" || ! -d "$RESOURCES/node_modules" ]]; then
-  echo "Build failed: automation files missing in app bundle. Ensure cli.js, package.json, and node_modules are in Resources."
-  exit 1
-fi
-
 # Optional: code sign so the keychain won't prompt on first install (item is tied to app identity)
 sign_id=""
 if [[ -n "$SIGNING_IDENTITY" ]]; then
@@ -103,16 +86,10 @@ else
 fi
 if [[ -n "$sign_id" ]]; then
   echo "Signing app with identity: $sign_id"
-  # Hardened runtime + timestamp required for notarization (timestamp implicit with Developer ID)
-  CODESIGN_FLAGS=(--force --options runtime -s "$sign_id")
-  # Sign all Mach-O binaries inside Resources first (e.g. .node, esbuild)
-  while IFS= read -r -d '' f; do
-    if file -b "$f" | grep -q Mach-O; then
-      echo "  Signing nested: ${f#$APP_NAME/}"
-      codesign "${CODESIGN_FLAGS[@]}" "$f"
-    fi
-  done < <(find "$RESOURCES" -type f -print0 2>/dev/null)
-  # Then main executable, then the main bundle
+  # Notarization requires the hardened runtime and a secure timestamp, asked for here rather than left to codesign's
+  # default, which may not add one
+  CODESIGN_FLAGS=(--force --options runtime --timestamp -s "$sign_id")
+  # The main executable, then the bundle
   codesign "${CODESIGN_FLAGS[@]}" "$MACOS/JokerOfTime"
   codesign "${CODESIGN_FLAGS[@]}" "$APP_NAME"
 else
@@ -159,7 +136,7 @@ if [[ "$BUILD_DMG" -eq 1 ]]; then
     rm -rf "$TEMP_DIR"
   fi
 
-  [[ -n "$sign_id" ]] && codesign --force -s "$sign_id" "$DMG_FINAL"
+  [[ -n "$sign_id" ]] && codesign --force --timestamp -s "$sign_id" "$DMG_FINAL"
 
   if [[ -n "${NOTARY_KEYCHAIN_PROFILE:-}" ]]; then
     echo "Submitting DMG for notarization..."
@@ -188,4 +165,4 @@ if [[ "$BUILD_DMG" -eq 1 ]]; then
 else
   echo "Done: dist/JokerOfTime.app (self-contained)"
 fi
-echo "Requires Node.js installed. Use yarn run build:dmg for a DMG, or yarn run release for a signed + notarized DMG."
+echo "Use yarn run build:dmg for a DMG, or yarn run release for a signed + notarized DMG, then yarn run verify-release to check it."

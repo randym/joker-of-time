@@ -88,9 +88,8 @@ King of Time’s [terms of use](https://www.kingoftime.jp/kot_contract/) (and yo
 
 ## Installation
 
-- Built and tested on **macOS Tahoe** with **Node.js 24.11.0**
-- Node is required; the app uses it to run the automation helper
-- Other OS or Node versions may work, but haven’t been tested
+- Built and tested on **macOS Tahoe**
+- Other macOS versions may work, but haven’t been tested
 
 Install from the **DMG** in  
 [Releases](https://github.com/randym/joker-of-time/releases):
@@ -121,7 +120,6 @@ The menu bar icon shows these states:
 | **Not ready — network offline** | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/not_ready_network_offline_dark.png"><img src="docs/icons/not_ready_network_offline_light.png" alt="Wi-Fi error" width="24"/></picture> | Mac is offline; app won’t run automation until network is back |
 | **Not ready — keychain error** | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/not_ready_keychain_error_dark.png"><img src="docs/icons/not_ready_keychain_error_light.png" alt="Keychain error" width="24"/></picture> | Keychain problem; credentials can’t be loaded or saved |
 | **Not ready — cannot reach site** | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/not_ready_cannot_reach_site_dark.png"><img src="docs/icons/not_ready_cannot_reach_site_light.png" alt="Site unreachable" width="24"/></picture> | King of Time site can’t be reached from this Mac |
-| **Not ready — other** | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/not_ready_other_dark.png"><img src="docs/icons/not_ready_other_light.png" alt="Generic not-ready" width="24"/></picture> | Helper not found or other preflight failure; see alert for details |
 
 If everything is working properly, you’ll forget this app exists—which is exactly the point.
 
@@ -137,10 +135,12 @@ From the menu you can:
   One click. No browser.
 - **Sync Timecard**  
   Refresh from King of Time if you punched elsewhere.
+- **Open Timecard**  
+  See your timecard on King of Time, in your browser. You sign in there; the app passes nothing to it.
 - **Settings**  
-  Credentials, work hours, launch at login.
+  Credentials, work hours, launch at login, language.
 - **About**  
-  Version, status, and Node version.
+  Version and status.
 
 Nothing fancy. Just the things you actually need.
 
@@ -195,6 +195,13 @@ No remembering required.
 
 It also syncs automatically when your Mac wakes from sleep.  
 Useful if, like many developers, you haven’t restarted in a suspiciously long time.
+
+### Language
+
+**Follow system**, the default, uses your Mac’s language when it’s English or Japanese, and English otherwise.  
+Or pick **English** or **日本語**.
+
+A change takes effect when the app restarts. **Restart now** does that for you.
 
 ---
 
